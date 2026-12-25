@@ -1,0 +1,11 @@
+tools/
+src-deps/
+guest/images/
+env/images/
+target/
+*.img
+*.ext4
+*.qcow2
+*.cpio*
+*.log
+*.sock
