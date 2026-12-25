@@ -1,0 +1,8 @@
+[package]
+name = "minivmm"
+version = "0.1.0"
+edition = "2021"
+description = "Phase 2: Standalone Rust MiniVMM booting RISC-V Linux on KVM + AIA"
+
+[profile.release]
+opt-level = 2
