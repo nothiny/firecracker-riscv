@@ -3,6 +3,7 @@ set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/env.sh"
 
 "$FC_RV_ROOT/env/build-busybox.sh"
+"$FC_RV_ROOT/env/build-curl.sh"
 
 BB="$FC_RV_ROOT/tools/busybox-riscv64"
 STAGE="$FC_RV_ROOT/src-deps/stage-host-rootfs"
@@ -12,6 +13,7 @@ IMG="$OUT/host-rootfs.ext4"
 rm -rf "$STAGE"
 mkdir -p "$STAGE"/{bin,sbin,usr/bin,usr/sbin,etc/init.d,proc,sys,dev,tmp,run,root,work,mnt}
 cp -a "$BB"/* "$STAGE/"
+cp -a "$FC_RV_ROOT/tools/curl-riscv64/bin/curl" "$STAGE/usr/bin/curl"
 
 cat <<'EOS' > "$STAGE/etc/passwd"
 root:x:0:0:root:/root:/bin/sh

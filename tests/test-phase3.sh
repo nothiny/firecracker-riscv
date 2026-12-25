@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/env.sh"
+
+BIN="$FC_RV_ROOT/firecracker/target/riscv64gc-unknown-linux-musl/release/firecracker"
+if [ ! -x "$BIN" ]; then
+  (cd "$FC_RV_ROOT/firecracker" && cargo build --release --target riscv64gc-unknown-linux-musl -p firecracker -j 16)
+fi
+
+python3 "$FC_RV_ROOT/tests/run_in_host.py" \
+  --script "$FC_RV_ROOT/tests/phase3-autorun.sh" \
+  --copy "$BIN:firecracker" \
+  --copy "$FC_RV_ROOT/guest/images/guest-Image:guest-Image" \
+  --smp 4 \
+  --mem 4G \
+  --aia-guests 4 \
+  --timeout 120 \
+  --log "$FC_RV_ROOT/tests/phase3.log"

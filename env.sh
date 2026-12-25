@@ -28,3 +28,7 @@ fc_rv_enable_proxy() {
   export http_proxy="http://127.0.0.1:7897"
   export https_proxy="http://127.0.0.1:7897"
 }
+export export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-L native=$FC_RV_PREFIX/lib -C link-arg=-Wl,-rpath,$FC_RV_PREFIX/lib"
+if [ -d "$FC_RV_MUSL_TC/riscv64-buildroot-linux-musl/sysroot/usr/include" ]; then
+  export BINDGEN_EXTRA_CLANG_ARGS_riscv64gc_unknown_linux_musl="--sysroot=$FC_RV_MUSL_TC/riscv64-buildroot-linux-musl/sysroot -isystem $FC_RV_MUSL_TC/riscv64-buildroot-linux-musl/sysroot/usr/include"
+fi

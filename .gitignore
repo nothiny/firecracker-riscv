@@ -9,3 +9,5 @@ target/
 *.cpio*
 *.log
 *.sock
+__pycache__/
+firecracker/
