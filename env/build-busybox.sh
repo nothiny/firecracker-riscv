@@ -6,7 +6,7 @@ BB_VER="${BB_VER:-1.36.1}"
 SRC="$FC_RV_ROOT/src-deps/busybox-${BB_VER}"
 OUT="$FC_RV_ROOT/tools/busybox-riscv64"
 JOBS="${JOBS:-32}"
-CROSS_COMPILE="${CROSS_COMPILE:-riscv64-buildroot-linux-musl-}"
+CROSS_COMPILE="${CROSS_COMPILE-riscv64-buildroot-linux-musl-}"
 
 if [ -x "$OUT/bin/busybox" ]; then
   echo "BusyBox already built at $OUT/bin/busybox"

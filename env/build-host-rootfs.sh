@@ -80,6 +80,6 @@ chmod +x "$STAGE/etc/init.d/rcS"
 
 mkdir -p "$OUT"
 rm -f "$IMG"
-/usr/sbin/mke2fs -t ext4 -d "$STAGE" -L hostroot -m 0 -F "$IMG" 512M
+"$(fc_rv_mke2fs)" -t ext4 -d "$STAGE" -L hostroot -m 0 -F "$IMG" 512M
 ls -lh "$IMG"
 echo "=== Host Rootfs ready: $IMG ==="

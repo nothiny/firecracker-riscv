@@ -7,7 +7,7 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/env.sh"
 BB="$FC_RV_ROOT/tools/busybox-riscv64"
 STAGE="$FC_RV_ROOT/src-deps/stage-guest-rootfs"
 OUT="$FC_RV_ROOT/guest/images"
-CROSS_CC="${CROSS_COMPILE:-riscv64-buildroot-linux-musl-}gcc"
+CROSS_CC="${CROSS_COMPILE-riscv64-buildroot-linux-musl-}gcc"
 
 rm -rf "$STAGE"
 mkdir -p "$STAGE"/{bin,sbin,usr/bin,usr/sbin,etc/init.d,proc,sys,dev,tmp,run,root,mnt}
@@ -93,7 +93,7 @@ mkdir -p "$OUT"
 
 # 2. Build ext4 rootfs image (64M is fast & compact; can resize up anytime)
 rm -f "$OUT/guest-rootfs.ext4"
-/usr/sbin/mke2fs -t ext4 -d "$STAGE" -L guestroot -m 0 -F "$OUT/guest-rootfs.ext4" 64M
+"$(fc_rv_mke2fs)" -t ext4 -d "$STAGE" -L guestroot -m 0 -F "$OUT/guest-rootfs.ext4" 64M
 
 ls -lh "$OUT/guest-initramfs.cpio.gz" "$OUT/guest-rootfs.ext4"
 echo "=== Guest Rootfs ready ==="

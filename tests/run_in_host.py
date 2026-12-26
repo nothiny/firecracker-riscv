@@ -67,8 +67,9 @@ def main() -> int:
             else:
                 shutil.copy2(src, dst)
 
+        mke2fs = shutil.which("mke2fs") or ("/usr/sbin/mke2fs" if Path("/usr/sbin/mke2fs").exists() else "/sbin/mke2fs")
         subprocess.run(
-            ["/usr/sbin/mke2fs", "-t", "ext4", "-d", str(stage), "-L", "work", "-m", "0", "-F", str(work_img), args.work_size],
+            [mke2fs, "-t", "ext4", "-d", str(stage), "-L", "work", "-m", "0", "-F", str(work_img), args.work_size],
             check=True,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,

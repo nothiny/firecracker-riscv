@@ -1,0 +1,7 @@
+# Online Cargo configuration for the Monorepo.
+# For air-gapped / offline builds using a local vendor directory, set FC_VENDOR_DIR
+# (or keep crates under firecracker/vendor/) and run ./scripts/prepare-firecracker.sh,
+# which generates a gitignored .cargo/config.toml at the repository root.
+[net]
+git-fetch-with-cli = true
+retry = 10

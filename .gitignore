@@ -1,8 +1,13 @@
-tools/
-src-deps/
-guest/images/
-env/images/
+/tools/
+/src-deps/
+/guest/images/
+/env/images/
+/.cargo/
 target/
+/firecracker/vendor/
+/firecracker/target/
+/firecracker/build/
+/firecracker/rust-toolchain.toml.upstream
 *.img
 *.ext4
 *.qcow2
@@ -10,7 +15,6 @@ target/
 *.log
 *.sock
 __pycache__/
-firecracker/
 /tests/bench-summary.json
 /tests/bench-inputs.sha256
 /tests/soak-*/

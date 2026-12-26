@@ -9,7 +9,7 @@ SRC="$FC_RV_ROOT/src-deps/linux-${KVER}"
 BUILD="$FC_RV_ROOT/src-deps/build-guest-kernel"
 OUT="$FC_RV_ROOT/guest/images"
 JOBS="${JOBS:-16}"
-CROSS_COMPILE="${CROSS_COMPILE:-riscv64-buildroot-linux-musl-}"
+CROSS_COMPILE="${CROSS_COMPILE-riscv64-buildroot-linux-musl-}"
 
 mkdir -p "$OUT"
 rm -rf "$BUILD" && mkdir -p "$BUILD"

@@ -3,9 +3,9 @@
 ## 策略来源
 
 本移植以 Firecracker 上游提交 `4c4355622379786165d92128ee3c452cc8362fd1` 的
-`resources/seccomp/aarch64-unknown-linux-musl.json` 为起点。RISC-V 策略位于独立工作树
-`firecracker/resources/seccomp/riscv64gc-unknown-linux-musl.json`，由根仓库的
-[`patches/`](../patches/) 分发。构建时，开发机上的 `seccompiler` 调用 libseccomp
+`resources/seccomp/aarch64-unknown-linux-musl.json` 为起点。RISC-V 策略直接保存在本仓库的
+[`firecracker/resources/seccomp/riscv64gc-unknown-linux-musl.json`](../firecracker/resources/seccomp/riscv64gc-unknown-linux-musl.json)
+中。构建时，开发机上的 `seccompiler` 调用 libseccomp
 为目标架构生成 BPF，Firecracker 把编译结果嵌入可执行文件。
 
 四类线程各用一份允许列表。未匹配的调用触发 `SIGSYS`。RISC-V 的构建脚本会检查策略文件、
@@ -54,8 +54,8 @@ echo "$FC_LOG_DIR"
 
 升级上游、Rust、musl 或 libseccomp 时，重新检查各线程实际需要的系统调用。若日志出现
 `bad syscall`，先定位线程、调用号和参数，再为需要该功能的线程补充最小规则。
-对 `ioctl` 按请求号约束，记录用途并补充可触发该路径的回归测试。更新根仓库补丁后，
-在另一份干净工作树重新构建并跑上述两组测试。
+对 `ioctl` 按请求号约束，记录用途并补充可触发该路径的回归测试。更新策略后，
+重新构建并跑上述两组测试。
 
 本次在 QEMU TCG 模拟的 RISC-V Linux 6.12 宿主机上验证了四份策略和 Phase 3–7。
 测试覆盖一个拒绝样例和项目常用功能，尚未穷举所有调用、参数组合或可选设备，也未在

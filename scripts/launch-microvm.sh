@@ -1,20 +1,51 @@
 #!/bin/sh
-# Standalone Firecracker RISC-V MicroVM launcher (run inside RISC-V KVM Host).
+# Standalone Firecracker RISC-V MicroVM launcher (runs inside QEMU RISC-V Host
+# or directly on native RISC-V 64 Linux KVM hardware).
 # Usage: ./launch-microvm.sh [vcpus] [mem_mib] [kernel] [rootfs] [tap_dev]
 set -eu
 
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+REPO_DIR="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
+
+if [ -x /work/firecracker ]; then
+  DEFAULT_FC=/work/firecracker
+  DEFAULT_KERNEL=/work/guest-Image
+  DEFAULT_ROOTFS=/work/guest-rootfs.ext4
+else
+  if [ -x "$REPO_DIR/firecracker/target/riscv64gc-unknown-linux-musl/release/firecracker" ]; then
+    DEFAULT_FC="$REPO_DIR/firecracker/target/riscv64gc-unknown-linux-musl/release/firecracker"
+  else
+    DEFAULT_FC="$REPO_DIR/firecracker/target/riscv64gc-unknown-linux-gnu/release/firecracker"
+  fi
+  DEFAULT_KERNEL="$REPO_DIR/guest/images/guest-Image"
+  DEFAULT_ROOTFS="$REPO_DIR/guest/images/guest-rootfs.ext4"
+fi
+
 VCPUS="${1:-4}"
 MEM_MIB="${2:-256}"
-KERNEL="${3:-/work/guest-Image}"
-ROOTFS="${4:-/work/guest-rootfs.ext4}"
+KERNEL="${3:-$DEFAULT_KERNEL}"
+ROOTFS="${4:-$DEFAULT_ROOTFS}"
 TAP_DEV="${5:-}"
-FC_BIN="${FC_BIN:-/work/firecracker}"
+FC_BIN="${FC_BIN:-$DEFAULT_FC}"
 SOCK="${SOCK:-/tmp/firecracker.socket}"
 
+if [ ! -e /dev/kvm ]; then
+  echo "ERROR: /dev/kvm not found. A RISC-V Linux host with KVM (H-extension + AIA) is required." >&2
+  exit 1
+fi
+if [ ! -x "$FC_BIN" ]; then
+  echo "ERROR: Firecracker binary not found at $FC_BIN" >&2
+  exit 1
+fi
+if [ ! -r "$KERNEL" ] || [ ! -r "$ROOTFS" ]; then
+  echo "ERROR: Missing kernel ($KERNEL) or rootfs ($ROOTFS)" >&2
+  exit 1
+fi
 if [ -e "$SOCK" ]; then
   echo "Socket path already in use: $SOCK" >&2
   exit 1
 fi
+
 # BusyBox sh otherwise gives the background VMM /dev/null as stdin.
 exec 3<&0
 "$FC_BIN" --api-sock "$SOCK" <&3 3<&- &
