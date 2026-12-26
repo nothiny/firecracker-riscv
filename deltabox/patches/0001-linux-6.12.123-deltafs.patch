@@ -1,0 +1,2455 @@
+From: DeltaBox RISC-V Clean-Room Port <deltabox@firecracker-riscv>
+Subject: [PATCH] overlayfs: DeltaFS dynamic layer hot-switching for Linux 6.12.123
+
+Clean-room implementation of DeltaFS (OVL_IOCTL_CHECKPOINT) for Linux 6.12.123:
+ - Reference-counted, RCU + dedicated-workqueue reclaimed layer stacks (ovl_layer_stack)
+ - Generation-based dentry revalidation with submount preservation
+ - Generation-keyed overlay inode cache (eliminates post-sink -ESTALE collisions)
+ - 3-way stale-FD CoW policy (rehome via XFS reflink / anonymous unlinked CoW)
+ - Lock-safe file->private_data swapping & exec-safe ovl_mmap
+ - Explicit ovl_kind=restore rollback + atomic failure rollback
+---
+diff --git a/fs/overlayfs/copy_up.c b/fs/overlayfs/copy_up.c
+--- a/fs/overlayfs/copy_up.c	2026-12-19 12:46:09.000000000 +0000
++++ b/fs/overlayfs/copy_up.c	2026-12-26 17:04:30.273802708 +0000
+@@ -1236,12 +1236,19 @@
+ 		if (err > 0)
+ 			err = 0;
+ 	} else {
++		struct ovl_fs *ofs = OVL_FS(dentry->d_sb);
++
++		down_read(&ofs->switch_rwsem);
++		ctx.workdir = ovl_workdir(dentry);
++		if (parent)
++			ctx.destdir = ovl_dentry_upper(parent);
+ 		if (!ovl_dentry_upper(dentry))
+ 			err = ovl_do_copy_up(&ctx);
+ 		if (!err && parent && !ovl_dentry_has_upper_alias(dentry))
+ 			err = ovl_link_up(&ctx);
+ 		if (!err && ovl_dentry_needs_data_copy_up_locked(dentry, flags))
+ 			err = ovl_copy_up_meta_inode_data(&ctx);
++		up_read(&ofs->switch_rwsem);
+ 		ovl_copy_up_end(dentry);
+ 	}
+ 	do_delayed_call(&done);
+diff --git a/fs/overlayfs/dir.c b/fs/overlayfs/dir.c
+--- a/fs/overlayfs/dir.c	2026-12-19 12:46:09.000000000 +0000
++++ b/fs/overlayfs/dir.c	2026-12-26 17:04:30.273802708 +0000
+@@ -590,6 +590,7 @@
+ 	const struct cred *old_cred;
+ 	struct dentry *parent = dentry->d_parent;
+ 
++	down_read(&OVL_FS(dentry->d_sb)->switch_rwsem);
+ 	old_cred = ovl_override_creds(dentry->d_sb);
+ 
+ 	/*
+@@ -628,6 +629,7 @@
+ 
+ out_revert_creds:
+ 	ovl_revert_creds(old_cred);
++	up_read(&OVL_FS(dentry->d_sb)->switch_rwsem);
+ 	return err;
+ }
+ 
+@@ -913,12 +915,14 @@
+ 	if (err)
+ 		goto out;
+ 
++	down_read(&OVL_FS(dentry->d_sb)->switch_rwsem);
+ 	old_cred = ovl_override_creds(dentry->d_sb);
+ 	if (!lower_positive)
+ 		err = ovl_remove_upper(dentry, is_dir, &list);
+ 	else
+ 		err = ovl_remove_and_whiteout(dentry, &list);
+ 	ovl_revert_creds(old_cred);
++	up_read(&OVL_FS(dentry->d_sb)->switch_rwsem);
+ 	if (!err) {
+ 		if (is_dir)
+ 			clear_nlink(dentry->d_inode);
+@@ -1177,6 +1181,7 @@
+ 			goto out;
+ 	}
+ 
++	down_read(&ofs->switch_rwsem);
+ 	old_cred = ovl_override_creds(old->d_sb);
+ 
+ 	if (!list_empty(&list)) {
+@@ -1311,6 +1316,7 @@
+ 	unlock_rename(new_upperdir, old_upperdir);
+ out_revert_creds:
+ 	ovl_revert_creds(old_cred);
++	up_read(&ofs->switch_rwsem);
+ 	if (update_nlink)
+ 		ovl_nlink_end(new);
+ 	else
+diff --git a/fs/overlayfs/file.c b/fs/overlayfs/file.c
+--- a/fs/overlayfs/file.c	2026-12-19 12:46:09.000000000 +0000
++++ b/fs/overlayfs/file.c	2026-12-26 17:03:53.311053548 +0000
+@@ -24,8 +24,8 @@
+ 		return 'm';
+ }
+ 
+-static struct file *ovl_open_realfile(const struct file *file,
+-				      const struct path *realpath)
++struct file *ovl_open_realfile(const struct file *file,
++			       const struct path *realpath)
+ {
+ 	struct inode *realinode = d_inode(realpath->dentry);
+ 	struct inode *inode = file_inode(file);
+@@ -92,37 +92,79 @@
+ 			       bool allow_meta)
+ {
+ 	struct dentry *dentry = file_dentry(file);
+-	struct file *realfile = file->private_data;
++	struct inode *inode = file_inode(file);
++	struct ovl_fs *ofs = OVL_FS(inode->i_sb);
++	struct file *realfile;
+ 	struct path realpath;
+ 	int err;
+ 
+-	real->word = (unsigned long)realfile;
++	spin_lock(&((struct file *)file)->f_lock);
++	realfile = get_file(file->private_data);
++	spin_unlock(&((struct file *)file)->f_lock);
++	real->word = (unsigned long)realfile | FDPUT_FPUT;
++
++	/* Keep anonymous CoW / unlinked or prior-gen pinned backing intact */
++	if (!file_inode(realfile)->i_nlink ||
++	    READ_ONCE(OVL_I(inode)->checkpoint_gen) !=
++	    (u64)atomic64_read(&ofs->checkpoint_gen)) {
++		if (unlikely((file->f_flags ^ realfile->f_flags) & ~OVL_OPEN_FLAGS)) {
++			err = ovl_change_flags(realfile, file->f_flags);
++			if (err) {
++				fput(realfile);
++				real->word = 0;
++				return err;
++			}
++		}
++		return 0;
++	}
+ 
++	down_read(&ofs->switch_rwsem);
+ 	if (allow_meta) {
+ 		ovl_path_real(dentry, &realpath);
++		err = 0;
+ 	} else {
+ 		/* lazy lookup and verify of lowerdata */
+ 		err = ovl_verify_lowerdata(dentry);
+-		if (err)
+-			return err;
+-
+-		ovl_path_realdata(dentry, &realpath);
++		if (!err)
++			ovl_path_realdata(dentry, &realpath);
+ 	}
+-	if (!realpath.dentry)
++	if (!err && realpath.dentry)
++		path_get(&realpath);
++	up_read(&ofs->switch_rwsem);
++	if (err) {
++		fput(realfile);
++		real->word = 0;
++		return err;
++	}
++	if (!realpath.dentry) {
++		fput(realfile);
++		real->word = 0;
+ 		return -EIO;
++	}
+ 
+ 	/* Has it been copied up since we'd opened it? */
+ 	if (unlikely(file_inode(realfile) != d_inode(realpath.dentry))) {
+ 		struct file *f = ovl_open_realfile(file, &realpath);
+-		if (IS_ERR(f))
++		path_put(&realpath);
++		fput(realfile);
++		if (IS_ERR(f)) {
++			real->word = 0;
+ 			return PTR_ERR(f);
++		}
+ 		real->word = (unsigned long)f | FDPUT_FPUT;
+ 		return 0;
+ 	}
++	path_put(&realpath);
+ 
+ 	/* Did the flags change since open? */
+-	if (unlikely((file->f_flags ^ realfile->f_flags) & ~OVL_OPEN_FLAGS))
+-		return ovl_change_flags(realfile, file->f_flags);
++	if (unlikely((file->f_flags ^ realfile->f_flags) & ~OVL_OPEN_FLAGS)) {
++		err = ovl_change_flags(realfile, file->f_flags);
++		if (err) {
++			fput(realfile);
++			real->word = 0;
++			return err;
++		}
++	}
+ 
+ 	return 0;
+ }
+@@ -159,11 +201,16 @@
+ 	/* No longer need these flags, so don't pass them on to underlying fs */
+ 	file->f_flags &= ~(O_CREAT | O_EXCL | O_NOCTTY | O_TRUNC);
+ 
++	down_read(&OVL_FS(inode->i_sb)->switch_rwsem);
+ 	ovl_path_realdata(dentry, &realpath);
++	if (realpath.dentry)
++		path_get(&realpath);
++	up_read(&OVL_FS(inode->i_sb)->switch_rwsem);
+ 	if (!realpath.dentry)
+ 		return -EIO;
+ 
+ 	realfile = ovl_open_realfile(file, &realpath);
++	path_put(&realpath);
+ 	if (IS_ERR(realfile))
+ 		return PTR_ERR(realfile);
+ 
+@@ -305,6 +352,9 @@
+ 		return 0;
+ 
+ 	inode_lock(inode);
++	ret = ovl_ensure_upper_and_switch(file);
++	if (ret)
++		goto out_unlock;
+ 	/* Update mode */
+ 	ovl_copyattr(inode);
+ 
+@@ -372,6 +422,9 @@
+ 	};
+ 
+ 	inode_lock(inode);
++	ret = ovl_ensure_upper_and_switch(out);
++	if (ret)
++		goto out_unlock;
+ 	/* Update mode */
+ 	ovl_copyattr(inode);
+ 
+@@ -416,14 +469,28 @@
+ 
+ static int ovl_mmap(struct file *file, struct vm_area_struct *vma)
+ {
+-	struct file *realfile = file->private_data;
++	struct file *realfile;
+ 	struct backing_file_ctx ctx = {
+ 		.cred = ovl_creds(file_inode(file)->i_sb),
+ 		.user_file = file,
+ 		.accessed = ovl_file_accessed,
+ 	};
++	int ret;
+ 
+-	return backing_file_mmap(realfile, vma, &ctx);
++	/* Only CoW-switch for writable MAP_SHARED; never touch exec/MAP_PRIVATE */
++	if ((file->f_mode & FMODE_WRITE) &&
++	    (vma->vm_flags & (VM_SHARED | VM_WRITE)) == (VM_SHARED | VM_WRITE)) {
++		ret = ovl_ensure_upper_and_switch(file);
++		if (ret)
++			return ret;
++	}
++
++	spin_lock(&file->f_lock);
++	realfile = get_file(file->private_data);
++	spin_unlock(&file->f_lock);
++	ret = backing_file_mmap(realfile, vma, &ctx);
++	fput(realfile);
++	return ret;
+ }
+ 
+ static long ovl_fallocate(struct file *file, int mode, loff_t offset, loff_t len)
+@@ -434,6 +501,9 @@
+ 	int ret;
+ 
+ 	inode_lock(inode);
++	ret = ovl_ensure_upper_and_switch(file);
++	if (ret)
++		goto out_unlock;
+ 	/* Update mode */
+ 	ovl_copyattr(inode);
+ 	ret = file_remove_privs(file);
+@@ -496,6 +566,9 @@
+ 
+ 	inode_lock(inode_out);
+ 	if (op != OVL_DEDUPE) {
++		ret = ovl_ensure_upper_and_switch(file_out);
++		if (ret)
++			goto out_unlock;
+ 		/* Update mode */
+ 		ovl_copyattr(inode_out);
+ 		ret = file_remove_privs(file_out);
+diff --git a/fs/overlayfs/hotswitch.c b/fs/overlayfs/hotswitch.c
+--- a/fs/overlayfs/hotswitch.c	1970-01-01 00:00:00.000000000 +0000
++++ b/fs/overlayfs/hotswitch.c	2026-12-26 17:13:51.380912785 +0000
+@@ -0,0 +1,1581 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * DeltaFS: Dynamic runtime layer hot-switching for OverlayFS (Linux 6.12).
++ *
++ * Implements OVL_IOCTL_CHECKPOINT to atomically reconfigure an active writable
++ * overlayfs mount's layer stack without unmounting or breaking live descriptors:
++ *  - Reference-counted, RCU + workqueue-reclaimed layer stacks (ovl_layer_stack)
++ *  - Generation-based dentry revalidation with submount preservation
++ *  - Generation-based lazy rebinding with 3-way stale-FD CoW policy:
++ *      (1) still-owned path -> rehome to current upper (XFS reflink first)
++ *      (2) deleted/vanished path -> anonymous unlinked CoW backing (no resurrection)
++ *      (3) foreign upper at same path -> anonymous unlinked CoW backing (no overwrite)
++ *  - Atomic failure rollback if any validation or setup step fails
++ */
++
++#include <linux/fs.h>
++#include <linux/file.h>
++#include <linux/mount.h>
++#include <linux/namei.h>
++#include <linux/slab.h>
++#include <linux/uaccess.h>
++#include <linux/cred.h>
++#include <linux/capability.h>
++#include <linux/statfs.h>
++#include <linux/xattr.h>
++#include <linux/posix_acl_xattr.h>
++#include <linux/vmalloc.h>
++#include <linux/workqueue.h>
++#include "overlayfs.h"
++#include "params.h"
++
++#define OVL_HS_MAX_OPTS_LEN	65536
++#define OVL_HS_MAX_DEPTH	128
++#define OVL_HS_COPY_CHUNK	(64 * 1024)
++#define OVL_WORKDIR_NAME	"work"
++
++/* ============================================================================
++ * 1. Reference-counted, RCU + workqueue-reclaimed layer stack lifecycle
++ * ============================================================================ */
++
++static void ovl_layer_stack_free_work(struct work_struct *work)
++{
++	struct ovl_layer_stack *stack =
++		container_of(work, struct ovl_layer_stack, free_work);
++	struct vfsmount **mounts = NULL;
++	unsigned int i;
++
++	if (stack->workdir_locked && stack->workbasedir)
++		ovl_inuse_unlock(stack->workbasedir);
++	if (stack->upperdir_locked && stack->layers && stack->layers[0].mnt)
++		ovl_inuse_unlock(stack->layers[0].mnt->mnt_root);
++
++	iput(stack->workbasedir_trap);
++	iput(stack->workdir_trap);
++	dput(stack->whiteout);
++	dput(stack->workdir);
++	dput(stack->workbasedir);
++
++	if (stack->layers && stack->numlayer > 0) {
++		mounts = kcalloc(stack->numlayer, sizeof(*mounts), GFP_KERNEL);
++		for (i = 0; i < stack->numlayer; i++) {
++			iput(stack->layers[i].trap);
++			if (mounts)
++				mounts[i] = stack->layers[i].mnt;
++			else if (stack->layers[i].mnt)
++				kern_unmount(stack->layers[i].mnt);
++		}
++		if (mounts) {
++			kern_unmount_array(mounts, stack->numlayer);
++			kfree(mounts);
++		}
++	}
++	kfree(stack->layers);
++
++	if (stack->fs) {
++		for (i = 0; i < stack->numfs; i++)
++			free_anon_bdev(stack->fs[i].pseudo_dev);
++		kfree(stack->fs);
++	}
++
++	if (stack->lowerdirs) {
++		unsigned int nld = max(stack->numlayer, 1U);
++		for (i = 0; i < nld; i++)
++			kfree(stack->lowerdirs[i]);
++		kfree(stack->lowerdirs);
++	}
++	kfree(stack->upperdir);
++	kfree(stack->workdir_str);
++	kfree(stack);
++}
++
++static struct workqueue_struct *ovl_hs_wq;
++
++int ovl_hs_wq_init(void)
++{
++	ovl_hs_wq = alloc_workqueue("ovl_hs_reclaim", WQ_UNBOUND, 0);
++	return ovl_hs_wq ? 0 : -ENOMEM;
++}
++
++void ovl_hs_wq_flush(void)
++{
++	if (ovl_hs_wq)
++		flush_workqueue(ovl_hs_wq);
++}
++
++void ovl_hs_wq_exit(void)
++{
++	if (ovl_hs_wq) {
++		destroy_workqueue(ovl_hs_wq);
++		ovl_hs_wq = NULL;
++	}
++}
++
++static void ovl_layer_stack_rcu_cb(struct rcu_head *rcu)
++{
++	struct ovl_layer_stack *stack =
++		container_of(rcu, struct ovl_layer_stack, rcu);
++
++	if (ovl_hs_wq)
++		queue_work(ovl_hs_wq, &stack->free_work);
++	else
++		schedule_work(&stack->free_work);
++}
++
++static void ovl_layer_stack_release(struct kref *kref)
++{
++	struct ovl_layer_stack *stack =
++		container_of(kref, struct ovl_layer_stack, ref);
++
++	call_rcu(&stack->rcu, ovl_layer_stack_rcu_cb);
++}
++
++void ovl_layer_stack_get(struct ovl_layer_stack *stack)
++{
++	if (stack)
++		kref_get(&stack->ref);
++}
++
++void ovl_layer_stack_put(struct ovl_layer_stack *stack)
++{
++	if (stack)
++		kref_put(&stack->ref, ovl_layer_stack_release);
++}
++
++void ovl_entry_bind_stack(struct ovl_entry *oe, struct ovl_layer_stack *stack)
++{
++	if (!oe || !stack)
++		return;
++	if (oe->stack == stack)
++		return;
++	ovl_layer_stack_put(oe->stack);
++	ovl_layer_stack_get(stack);
++	oe->stack = stack;
++}
++
++/*
++ * Release inuse locks and trap inodes on a retired stack immediately after swap
++ * so layers can be reused in future switches/rollbacks without -EBUSY/-ELOOP,
++ * while keeping layers[]/fs[]/vfsmounts alive until all ovl_entry refs drop.
++ */
++static void ovl_retire_stack_locks(struct ovl_layer_stack *stack)
++{
++	unsigned int i;
++
++	if (!stack)
++		return;
++
++	if (stack->workdir_locked && stack->workbasedir) {
++		ovl_inuse_unlock(stack->workbasedir);
++		stack->workdir_locked = false;
++	}
++	if (stack->upperdir_locked && stack->layers && stack->layers[0].mnt) {
++		ovl_inuse_unlock(stack->layers[0].mnt->mnt_root);
++		stack->upperdir_locked = false;
++	}
++	if (stack->workbasedir_trap) {
++		iput(stack->workbasedir_trap);
++		stack->workbasedir_trap = NULL;
++	}
++	if (stack->workdir_trap) {
++		iput(stack->workdir_trap);
++		stack->workdir_trap = NULL;
++	}
++	if (stack->layers) {
++		for (i = 0; i < stack->numlayer; i++) {
++			if (stack->layers[i].trap) {
++				iput(stack->layers[i].trap);
++				stack->layers[i].trap = NULL;
++			}
++		}
++	}
++}
++
++/*
++ * Wrap the initial mount's layers/fs/workdir/config into ofs->active_stack.
++ * Called at the end of ovl_fill_super().
++ */
++int ovl_layer_stack_init_from_ofs(struct ovl_fs *ofs, struct ovl_entry *root_oe)
++{
++	struct ovl_layer_stack *stack;
++
++	stack = kzalloc(sizeof(*stack), GFP_KERNEL);
++	if (!stack)
++		return -ENOMEM;
++
++	kref_init(&stack->ref);
++	INIT_WORK(&stack->free_work, ovl_layer_stack_free_work);
++
++	stack->numlayer = ofs->numlayer;
++	stack->numfs = ofs->numfs;
++	stack->numdatalayer = ofs->numdatalayer;
++	stack->layers = ofs->layers;
++	stack->fs = ofs->fs;
++	stack->workbasedir = ofs->workbasedir;
++	stack->workdir = ofs->workdir;
++	stack->whiteout = ofs->whiteout;
++	stack->upperdir_locked = ofs->upperdir_locked;
++	stack->workdir_locked = ofs->workdir_locked;
++	stack->workbasedir_trap = ofs->workbasedir_trap;
++	stack->workdir_trap = ofs->workdir_trap;
++	stack->lowerdirs = ofs->config.lowerdirs;
++	stack->upperdir = ofs->config.upperdir;
++	stack->workdir_str = ofs->config.workdir;
++
++	ofs->active_stack = stack;
++	atomic64_set(&ofs->checkpoint_gen, 1);
++	ovl_entry_bind_stack(root_oe, stack);
++	return 0;
++}
++
++/* ============================================================================
++ * 2. Option parsing & workdir/layer construction for OVL_IOCTL_CHECKPOINT
++ * ============================================================================ */
++
++enum ovl_hs_kind {
++	OVL_HS_KIND_CKPT = 0,
++	OVL_HS_KIND_RESTORE = 1,
++};
++
++struct ovl_hs_opts {
++	char *lowerdir_raw;
++	char *upperdir;
++	char *workdir;
++	enum ovl_hs_kind kind;
++};
++
++static void ovl_hs_opts_free(struct ovl_hs_opts *o)
++{
++	kfree(o->lowerdir_raw);
++	kfree(o->upperdir);
++	kfree(o->workdir);
++	memset(o, 0, sizeof(*o));
++}
++
++/* Parse comma-separated options: lowerdir=...,upperdir=...,workdir=...[,ovl_kind=...] */
++static int ovl_hs_parse_options(const char *opts_in, struct ovl_hs_opts *out)
++{
++	char *buf, *p, *tok;
++	int err = 0;
++
++	memset(out, 0, sizeof(*out));
++	out->kind = OVL_HS_KIND_CKPT;
++
++	buf = kstrdup(opts_in, GFP_KERNEL);
++	if (!buf)
++		return -ENOMEM;
++
++	p = buf;
++	while ((tok = strsep(&p, ",")) != NULL) {
++		char *eq, *val;
++
++		if (!*tok)
++			continue;
++		eq = strchr(tok, '=');
++		if (!eq) {
++			err = -EINVAL;
++			goto out_err;
++		}
++		*eq = '\0';
++		val = eq + 1;
++
++		if (!strcmp(tok, "lowerdir")) {
++			kfree(out->lowerdir_raw);
++			out->lowerdir_raw = kstrdup(val, GFP_KERNEL);
++			if (!out->lowerdir_raw) {
++				err = -ENOMEM;
++				goto out_err;
++			}
++		} else if (!strcmp(tok, "upperdir")) {
++			kfree(out->upperdir);
++			out->upperdir = kstrdup(val, GFP_KERNEL);
++			if (!out->upperdir) {
++				err = -ENOMEM;
++				goto out_err;
++			}
++		} else if (!strcmp(tok, "workdir")) {
++			kfree(out->workdir);
++			out->workdir = kstrdup(val, GFP_KERNEL);
++			if (!out->workdir) {
++				err = -ENOMEM;
++				goto out_err;
++			}
++		} else if (!strcmp(tok, "ovl_kind")) {
++			if (!strcmp(val, "restore"))
++				out->kind = OVL_HS_KIND_RESTORE;
++			else if (!strcmp(val, "ckpt") || !strcmp(val, "unknown"))
++				out->kind = OVL_HS_KIND_CKPT;
++			else {
++				err = -EINVAL;
++				goto out_err;
++			}
++		} else {
++			/* Reject unknown options cleanly */
++			err = -EINVAL;
++			goto out_err;
++		}
++	}
++
++	if (!out->lowerdir_raw || !*out->lowerdir_raw ||
++	    !out->upperdir || !*out->upperdir ||
++	    !out->workdir || !*out->workdir) {
++		err = -EINVAL;
++		goto out_err;
++	}
++
++	kfree(buf);
++	return 0;
++
++out_err:
++	kfree(buf);
++	ovl_hs_opts_free(out);
++	return err;
++}
++
++/* Split colon-separated lowerdir string (honoring \: escapes) */
++static int ovl_hs_split_lowerdirs(const char *raw, char ***out_arr, unsigned int *out_nr)
++{
++	unsigned int count = 1, i = 0;
++	const char *s;
++	char **arr;
++	char *dup, *cur, *dst;
++
++	for (s = raw; *s; s++) {
++		if (*s == '\\' && s[1]) {
++			s++;
++			continue;
++		}
++		if (*s == ':')
++			count++;
++	}
++	if (count > OVL_MAX_STACK)
++		return -EINVAL;
++
++	arr = kcalloc(count, sizeof(char *), GFP_KERNEL);
++	if (!arr)
++		return -ENOMEM;
++
++	dup = kstrdup(raw, GFP_KERNEL);
++	if (!dup) {
++		kfree(arr);
++		return -ENOMEM;
++	}
++
++	cur = dup;
++	while (cur && i < count) {
++		char *start = cur;
++		dst = cur;
++		while (*cur) {
++			if (*cur == '\\' && cur[1]) {
++				cur++;
++				*dst++ = *cur++;
++			} else if (*cur == ':') {
++				cur++;
++				break;
++			} else {
++				*dst++ = *cur++;
++			}
++		}
++		*dst = '\0';
++		if (!*start) {
++			/* Empty lowerdir element (e.g. trailing/double colon) */
++			goto err_free;
++		}
++		arr[i] = kstrdup(start, GFP_KERNEL);
++		if (!arr[i])
++			goto err_free;
++		i++;
++		if (!*cur)
++			break;
++	}
++
++	kfree(dup);
++	if (i == 0) {
++		kfree(arr);
++		return -EINVAL;
++	}
++	*out_arr = arr;
++	*out_nr = i;
++	return 0;
++
++err_free:
++	while (i--)
++		kfree(arr[i]);
++	kfree(arr);
++	kfree(dup);
++	return -EINVAL;
++}
++
++static bool ovl_hs_dirs_overlap(struct dentry *a, struct dentry *b)
++{
++	if (!a || !b)
++		return false;
++	if (a->d_sb != b->d_sb)
++		return false;
++	return is_subdir(a, b) || is_subdir(b, a);
++}
++
++/*
++ * Prepare the "work" subdirectory under workbasedir on upper_mnt without
++ * modifying any field of ofs (guaranteeing atomic failure rollback).
++ */
++static struct dentry *ovl_hs_prepare_workdir(struct ovl_fs *ofs,
++					     struct vfsmount *upper_mnt,
++					     struct dentry *workbasedir)
++{
++	struct inode *dir = d_inode(workbasedir);
++	struct mnt_idmap *idmap = mnt_idmap(upper_mnt);
++	struct dentry *work;
++	bool retried = false;
++	int err;
++
++	err = mnt_want_write(upper_mnt);
++	if (err)
++		return ERR_PTR(err);
++
++	inode_lock_nested(dir, I_MUTEX_PARENT);
++retry:
++	work = lookup_one(idmap, OVL_WORKDIR_NAME, workbasedir,
++			  strlen(OVL_WORKDIR_NAME));
++	if (IS_ERR(work)) {
++		err = PTR_ERR(work);
++		goto out_unlock;
++	}
++
++	if (d_really_is_positive(work)) {
++		if (retried) {
++			err = -EEXIST;
++			goto out_dput;
++		}
++		retried = true;
++		err = ovl_workdir_cleanup(ofs, dir, upper_mnt, work, 0);
++		dput(work);
++		if (err)
++			goto out_unlock;
++		goto retry;
++	}
++
++	err = vfs_mkdir(idmap, dir, work, 0);
++	if (err)
++		goto out_dput;
++
++	if (d_really_is_negative(work)) {
++		err = -EINVAL;
++		goto out_dput;
++	}
++
++	/* Remove inherited POSIX ACLs if present */
++	vfs_remove_acl(idmap, work, XATTR_NAME_POSIX_ACL_DEFAULT);
++	vfs_remove_acl(idmap, work, XATTR_NAME_POSIX_ACL_ACCESS);
++
++	{
++		struct iattr attr = {
++			.ia_valid = ATTR_MODE,
++			.ia_mode = S_IFDIR | 0,
++		};
++		inode_lock(d_inode(work));
++		err = notify_change(idmap, work, &attr, NULL);
++		inode_unlock(d_inode(work));
++		if (err)
++			goto out_dput;
++	}
++
++	inode_unlock(dir);
++	mnt_drop_write(upper_mnt);
++	return work;
++
++out_dput:
++	dput(work);
++out_unlock:
++	inode_unlock(dir);
++	mnt_drop_write(upper_mnt);
++	return ERR_PTR(err);
++}
++
++static int ovl_hs_assign_fsid(struct ovl_layer_stack *stack,
++			      struct super_block *sb, bool is_lower)
++{
++	unsigned int i;
++	int err;
++
++	for (i = 0; i < stack->numfs; i++) {
++		if (stack->fs[i].sb == sb) {
++			if (is_lower)
++				stack->fs[i].is_lower = true;
++			return i;
++		}
++	}
++
++	i = stack->numfs;
++	err = get_anon_bdev(&stack->fs[i].pseudo_dev);
++	if (err)
++		return err;
++	stack->fs[i].sb = sb;
++	stack->fs[i].is_lower = is_lower;
++	stack->numfs++;
++	return i;
++}
++
++static int ovl_do_checkpoint_switch(struct super_block *sb, const char *opts_str)
++{
++	struct ovl_fs *ofs = OVL_FS(sb);
++	struct ovl_hs_opts opts;
++	char **user_lower_names = NULL;
++	unsigned int nr_user_lowers = 0;
++	struct path upper_path = {};
++	struct path work_path = {};
++	struct path *lower_paths = NULL;
++	unsigned int i, j, total_lowers = 0;
++	bool inject_old_upper = false;
++	struct path old_upper_path = {};
++	struct dentry *old_upper_root = NULL;
++	struct ovl_layer_stack *old_stack = NULL;
++	struct ovl_layer_stack *new_stack = NULL;
++	struct ovl_entry *new_root_oe = NULL;
++	struct ovl_entry *old_root_oe = NULL;
++	struct ovl_path *lowerstack;
++	struct dentry *root_dentry = sb->s_root;
++	struct inode *root_inode = d_inode(root_dentry);
++	struct ovl_inode *root_oi = OVL_I(root_inode);
++	struct dentry *old_root_upper = NULL;
++	const struct cred *old_cred = NULL;
++	u64 new_gen;
++	int err;
++
++	err = ovl_hs_parse_options(opts_str, &opts);
++	if (err)
++		return err;
++
++	err = ovl_hs_split_lowerdirs(opts.lowerdir_raw, &user_lower_names, &nr_user_lowers);
++	if (err)
++		goto out_opts;
++
++	/* Resolve upperdir, workdir, and user lowerdirs outside any overlay locks */
++	err = kern_path(opts.upperdir, LOOKUP_FOLLOW | LOOKUP_DIRECTORY, &upper_path);
++	if (err)
++		goto out_names;
++	if (!d_is_dir(upper_path.dentry) || ovl_dentry_weird(upper_path.dentry)) {
++		err = -EINVAL;
++		goto out_paths;
++	}
++
++	err = kern_path(opts.workdir, LOOKUP_FOLLOW | LOOKUP_DIRECTORY, &work_path);
++	if (err)
++		goto out_paths;
++	if (!d_is_dir(work_path.dentry) || ovl_dentry_weird(work_path.dentry)) {
++		err = -EINVAL;
++		goto out_paths;
++	}
++
++	/* upperdir and workdir must be on the same mount and disjoint subtrees */
++	if (upper_path.mnt != work_path.mnt ||
++	    ovl_hs_dirs_overlap(upper_path.dentry, work_path.dentry)) {
++		err = -EINVAL;
++		goto out_paths;
++	}
++
++	lower_paths = kcalloc(nr_user_lowers + 1, sizeof(*lower_paths), GFP_KERNEL);
++	if (!lower_paths) {
++		err = -ENOMEM;
++		goto out_paths;
++	}
++
++	for (i = 0; i < nr_user_lowers; i++) {
++		err = kern_path(user_lower_names[i], LOOKUP_FOLLOW | LOOKUP_DIRECTORY,
++				&lower_paths[i]);
++		if (err)
++			goto out_paths;
++		if (!d_is_dir(lower_paths[i].dentry) ||
++		    ovl_dentry_weird(lower_paths[i].dentry)) {
++			err = -EINVAL;
++			goto out_paths;
++		}
++	}
++
++	/* Snapshot current active upper for auto-inject & same-target check */
++	down_read(&ofs->switch_rwsem);
++	if (!ofs->active_stack || !ovl_upper_mnt(ofs)) {
++		up_read(&ofs->switch_rwsem);
++		err = -EINVAL;
++		goto out_paths;
++	}
++	old_upper_path.mnt = mntget(ovl_upper_mnt(ofs));
++	old_upper_path.dentry = dget(ovl_upper_mnt(ofs)->mnt_root);
++	old_upper_root = old_upper_path.dentry;
++	up_read(&ofs->switch_rwsem);
++
++	/* Reject same-target upperdir switch with -EBUSY */
++	if (upper_path.dentry == old_upper_root) {
++		err = -EBUSY;
++		goto out_paths;
++	}
++
++	/*
++	 * Auto-inject current active upper as lower[0] on ckpt (unless
++	 * ovl_kind=restore, or old_upper is already present in user lowerdir).
++	 */
++	if (opts.kind != OVL_HS_KIND_RESTORE) {
++		bool dup = false;
++		for (i = 0; i < nr_user_lowers; i++) {
++			if (lower_paths[i].dentry == old_upper_root) {
++				dup = true;
++				break;
++			}
++		}
++		if (!dup && !ovl_hs_dirs_overlap(old_upper_root, upper_path.dentry) &&
++		    !ovl_hs_dirs_overlap(old_upper_root, work_path.dentry))
++			inject_old_upper = true;
++	}
++
++	total_lowers = nr_user_lowers + (inject_old_upper ? 1 : 0);
++	if (total_lowers == 0 || total_lowers > OVL_MAX_STACK) {
++		err = -EINVAL;
++		goto out_paths;
++	}
++
++	/* Validate no overlap between new upper/work and any lower layer */
++	for (i = 0; i < nr_user_lowers; i++) {
++		if (ovl_hs_dirs_overlap(upper_path.dentry, lower_paths[i].dentry) ||
++		    ovl_hs_dirs_overlap(work_path.dentry, lower_paths[i].dentry)) {
++			err = -ELOOP;
++			goto out_paths;
++		}
++		for (j = i + 1; j < nr_user_lowers; j++) {
++			if (lower_paths[i].dentry == lower_paths[j].dentry) {
++				err = -ELOOP;
++				goto out_paths;
++			}
++		}
++	}
++
++	/* Allocate and populate new_stack completely before modifying ofs */
++	new_stack = kzalloc(sizeof(*new_stack), GFP_KERNEL);
++	if (!new_stack) {
++		err = -ENOMEM;
++		goto out_paths;
++	}
++	kref_init(&new_stack->ref);
++	INIT_WORK(&new_stack->free_work, ovl_layer_stack_free_work);
++
++	new_stack->layers = kcalloc(total_lowers + 1, sizeof(struct ovl_layer), GFP_KERNEL);
++	new_stack->fs = kcalloc(total_lowers + 1, sizeof(struct ovl_sb), GFP_KERNEL);
++	new_stack->lowerdirs = kcalloc(total_lowers + 1, sizeof(char *), GFP_KERNEL);
++	if (!new_stack->layers || !new_stack->fs || !new_stack->lowerdirs) {
++		err = -ENOMEM;
++		goto out_new_stack;
++	}
++
++	new_stack->upperdir = kstrdup(opts.upperdir, GFP_KERNEL);
++	new_stack->workdir_str = kstrdup(opts.workdir, GFP_KERNEL);
++	if (inject_old_upper && ofs->config.upperdir)
++		new_stack->lowerdirs[0] = kasprintf(GFP_KERNEL, "%s:%s",
++						    ofs->config.upperdir,
++						    opts.lowerdir_raw);
++	else
++		new_stack->lowerdirs[0] = kstrdup(opts.lowerdir_raw, GFP_KERNEL);
++	if (!new_stack->upperdir || !new_stack->workdir_str || !new_stack->lowerdirs[0]) {
++		err = -ENOMEM;
++		goto out_new_stack;
++	}
++
++	/* Acquire inuse locks on new upperdir and workbasedir */
++	if (!ovl_inuse_trylock(upper_path.dentry)) {
++		err = -EBUSY;
++		goto out_new_stack;
++	}
++	new_stack->upperdir_locked = true;
++
++	new_stack->workbasedir = dget(work_path.dentry);
++	if (!ovl_inuse_trylock(new_stack->workbasedir)) {
++		err = -EBUSY;
++		goto out_new_stack;
++	}
++	new_stack->workdir_locked = true;
++
++	/* Clone private writable mount for new upperdir */
++	{
++		struct vfsmount *upper_mnt;
++		int fsid;
++
++		upper_mnt = clone_private_mount(&upper_path);
++		if (IS_ERR(upper_mnt)) {
++			err = PTR_ERR(upper_mnt);
++			goto out_new_stack;
++		}
++		upper_mnt->mnt_flags |= MNT_NOATIME;
++
++		fsid = ovl_hs_assign_fsid(new_stack, upper_mnt->mnt_sb, false);
++		if (fsid < 0) {
++			kern_unmount(upper_mnt);
++			err = fsid;
++			goto out_new_stack;
++		}
++
++		new_stack->layers[0].mnt = upper_mnt;
++		new_stack->layers[0].idx = 0;
++		new_stack->layers[0].fsid = fsid;
++		new_stack->layers[0].fs = &new_stack->fs[fsid];
++		new_stack->numlayer = 1;
++	}
++
++	/* Prepare clean work subdirectory under new workbasedir */
++	old_cred = ovl_override_creds(sb);
++	new_stack->workdir = ovl_hs_prepare_workdir(ofs, new_stack->layers[0].mnt,
++						    new_stack->workbasedir);
++	ovl_revert_creds(old_cred);
++	old_cred = NULL;
++	if (IS_ERR(new_stack->workdir)) {
++		err = PTR_ERR(new_stack->workdir);
++		new_stack->workdir = NULL;
++		goto out_new_stack;
++	}
++
++	/* Clone private read-only mounts for all lower layers */
++	if (inject_old_upper) {
++		struct vfsmount *lmnt;
++		struct path inject_src = {};
++		bool put_inject_src = false;
++		int fsid;
++
++		if (old_upper_path.dentry->d_sb == upper_path.mnt->mnt_sb) {
++			inject_src.mnt = upper_path.mnt;
++			inject_src.dentry = old_upper_path.dentry;
++		} else if (ofs->config.upperdir &&
++			   kern_path(ofs->config.upperdir,
++				     LOOKUP_FOLLOW | LOOKUP_DIRECTORY,
++				     &inject_src) == 0) {
++			put_inject_src = true;
++		}
++
++		if (inject_src.mnt) {
++			lmnt = clone_private_mount(&inject_src);
++			if (put_inject_src)
++				path_put(&inject_src);
++		} else {
++			/* Cross-fs renamed fallback: reuse retired private upper mount */
++			lmnt = mntget(old_upper_path.mnt);
++		}
++		if (IS_ERR(lmnt)) {
++			err = PTR_ERR(lmnt);
++			goto out_new_stack;
++		}
++		lmnt->mnt_flags |= MNT_READONLY | MNT_NOATIME;
++		fsid = ovl_hs_assign_fsid(new_stack, lmnt->mnt_sb, true);
++		if (fsid < 0) {
++			kern_unmount(lmnt);
++			err = fsid;
++			goto out_new_stack;
++		}
++		new_stack->layers[new_stack->numlayer].mnt = lmnt;
++		new_stack->layers[new_stack->numlayer].idx = new_stack->numlayer;
++		new_stack->layers[new_stack->numlayer].fsid = fsid;
++		new_stack->layers[new_stack->numlayer].fs = &new_stack->fs[fsid];
++		new_stack->lowerdirs[new_stack->numlayer] =
++			kstrdup(ofs->config.upperdir ? ofs->config.upperdir : "<sunk>", GFP_KERNEL);
++		new_stack->numlayer++;
++	}
++
++	for (i = 0; i < nr_user_lowers; i++) {
++		struct vfsmount *lmnt;
++		int fsid;
++
++		if (lower_paths[i].dentry != old_upper_root &&
++		    ovl_is_inuse(lower_paths[i].dentry)) {
++			err = -EBUSY;
++			goto out_new_stack;
++		}
++		lmnt = clone_private_mount(&lower_paths[i]);
++		if (IS_ERR(lmnt)) {
++			err = PTR_ERR(lmnt);
++			goto out_new_stack;
++		}
++		lmnt->mnt_flags |= MNT_READONLY | MNT_NOATIME;
++		fsid = ovl_hs_assign_fsid(new_stack, lmnt->mnt_sb, true);
++		if (fsid < 0) {
++			kern_unmount(lmnt);
++			err = fsid;
++			goto out_new_stack;
++		}
++		new_stack->layers[new_stack->numlayer].mnt = lmnt;
++		new_stack->layers[new_stack->numlayer].idx = new_stack->numlayer;
++		new_stack->layers[new_stack->numlayer].fsid = fsid;
++		new_stack->layers[new_stack->numlayer].fs = &new_stack->fs[fsid];
++		new_stack->lowerdirs[new_stack->numlayer] = kstrdup(user_lower_names[i], GFP_KERNEL);
++		new_stack->numlayer++;
++	}
++
++	/* Build new root ovl_entry referencing new_stack */
++	new_root_oe = ovl_alloc_entry(total_lowers);
++	if (!new_root_oe) {
++		err = -ENOMEM;
++		goto out_new_stack;
++	}
++	lowerstack = ovl_lowerstack(new_root_oe);
++	for (i = 0; i < total_lowers; i++) {
++		lowerstack[i].layer = &new_stack->layers[i + 1];
++		lowerstack[i].dentry = dget(new_stack->layers[i + 1].mnt->mnt_root);
++	}
++	ovl_entry_bind_stack(new_root_oe, new_stack);
++
++	/*
++	 * Atomic layer-stack swap under strict lock hierarchy:
++	 *   inode_lock(root) -> ovl_inode_lock(root) -> down_write(switch_rwsem)
++	 */
++	inode_lock(root_inode);
++	ovl_inode_lock(root_inode);
++	down_write(&ofs->switch_rwsem);
++
++	old_stack = ofs->active_stack;
++	/* Save any lazily allocated shared whiteout back onto old_stack for cleanup */
++	if (old_stack) {
++		old_stack->whiteout = ofs->whiteout;
++		old_stack->upperdir_locked = ofs->upperdir_locked;
++		old_stack->workdir_locked = ofs->workdir_locked;
++		old_stack->workbasedir_trap = ofs->workbasedir_trap;
++		old_stack->workdir_trap = ofs->workdir_trap;
++	}
++
++	ofs->active_stack = new_stack;
++	ofs->layers = new_stack->layers;
++	ofs->numlayer = new_stack->numlayer;
++	ofs->numfs = new_stack->numfs;
++	ofs->numdatalayer = 0;
++	ofs->fs = new_stack->fs;
++	ofs->workbasedir = new_stack->workbasedir;
++	ofs->workdir = new_stack->workdir;
++	ofs->whiteout = NULL;
++	ofs->upperdir_locked = new_stack->upperdir_locked;
++	ofs->workdir_locked = new_stack->workdir_locked;
++	ofs->workbasedir_trap = NULL;
++	ofs->workdir_trap = NULL;
++	ofs->config.upperdir = new_stack->upperdir;
++	ofs->config.workdir = new_stack->workdir_str;
++	ofs->config.lowerdirs = new_stack->lowerdirs;
++
++	if (ofs->numfs == 1)
++		ofs->xino_mode = 0;
++	else if (ofs->config.xino == OVL_XINO_OFF)
++		ofs->xino_mode = -1;
++
++	/* Update root overlay dentry/inode to point to new upper and new lowerstack */
++	old_root_upper = root_oi->__upperdentry;
++	old_root_oe = root_oi->oe;
++	WRITE_ONCE(root_oi->__upperdentry, dget(new_stack->layers[0].mnt->mnt_root));
++	WRITE_ONCE(root_oi->oe, new_root_oe);
++
++	/* Detach stale root dir cache and bump generation + root version */
++	ovl_set_dir_cache(root_inode, NULL);
++	root_oi->version++;
++	new_gen = (u64)atomic64_inc_return(&ofs->checkpoint_gen);
++	WRITE_ONCE(root_oi->checkpoint_gen, new_gen);
++	ovl_dentry_set_gen(root_dentry, new_gen);
++	ovl_copyattr(root_inode);
++
++	up_write(&ofs->switch_rwsem);
++	ovl_inode_unlock(root_inode);
++	inode_unlock(root_inode);
++
++	/* Drop old root refs and release old stack's inuse locks/traps immediately */
++	dput(old_root_upper);
++	ovl_free_entry(old_root_oe);
++	ovl_retire_stack_locks(old_stack);
++	ovl_layer_stack_put(old_stack);
++
++	/* Evict unused cached dentries cleanly (pinned/submount dentries stay safe) */
++	shrink_dcache_sb(sb);
++
++	err = 0;
++	goto out_paths;
++
++out_new_stack:
++	ovl_layer_stack_free_work(&new_stack->free_work);
++out_paths:
++	path_put(&old_upper_path);
++	if (lower_paths) {
++		for (i = 0; i < nr_user_lowers; i++)
++			path_put(&lower_paths[i]);
++		kfree(lower_paths);
++	}
++	path_put(&work_path);
++	path_put(&upper_path);
++out_names:
++	if (user_lower_names) {
++		for (i = 0; i < nr_user_lowers; i++)
++			kfree(user_lower_names[i]);
++		kfree(user_lower_names);
++	}
++out_opts:
++	ovl_hs_opts_free(&opts);
++	return err;
++}
++
++long ovl_dir_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
++{
++	struct super_block *sb = file_inode(file)->i_sb;
++	struct ovl_checkpoint_args kargs;
++	char *opts_str;
++	long ret;
++
++	if (cmd != OVL_IOCTL_CHECKPOINT)
++		return -ENOTTY;
++
++	if (!capable(CAP_SYS_ADMIN))
++		return -EPERM;
++
++	if (file->f_path.dentry != sb->s_root)
++		return -EINVAL;
++
++	if (copy_from_user(&kargs, (const void __user *)arg, sizeof(kargs)))
++		return -EFAULT;
++
++	if (!kargs.options || kargs.options_len == 0 ||
++	    kargs.options_len > OVL_HS_MAX_OPTS_LEN)
++		return -EINVAL;
++
++	opts_str = memdup_user_nul(kargs.options, kargs.options_len);
++	if (IS_ERR(opts_str))
++		return PTR_ERR(opts_str);
++
++	ret = ovl_do_checkpoint_switch(sb, opts_str);
++	kfree(opts_str);
++	return ret;
++}
++
++/* ============================================================================
++ * 3. Stale-FD lazy rebinding & 3-way CoW policy (rehome vs anonymous CoW)
++ * ============================================================================ */
++
++bool ovl_dentry_upper_is_current(struct ovl_fs *ofs, struct dentry *upperdentry)
++{
++	struct vfsmount *umnt = ovl_upper_mnt(ofs);
++
++	if (!umnt || !upperdentry)
++		return false;
++	return is_subdir(upperdentry, umnt->mnt_root);
++}
++
++/*
++ * Copy file contents from src_path into dst_file.
++ * Uses vfs_clone_file_range() (XFS reflink O(1)) first, falling back to chunk copy.
++ */
++static int ovl_hs_copy_file_data(const struct path *src_path,
++				 struct file *dst_file, loff_t size)
++{
++	struct file *src_file;
++	loff_t cloned, pos_in = 0, pos_out = 0;
++	char *buf = NULL;
++	int err = 0;
++
++	if (size <= 0)
++		return 0;
++
++	src_file = ovl_path_open(src_path, O_RDONLY | O_LARGEFILE);
++	if (IS_ERR(src_file))
++		return PTR_ERR(src_file);
++
++	/* Fast path: zero-copy reflink clone when src and dst share XFS */
++	cloned = vfs_clone_file_range(src_file, 0, dst_file, 0, size, 0);
++	if (cloned == size) {
++		fput(src_file);
++		return 0;
++	}
++
++	buf = kvmalloc(OVL_HS_COPY_CHUNK, GFP_KERNEL);
++	if (!buf) {
++		fput(src_file);
++		return -ENOMEM;
++	}
++
++	while (pos_in < size) {
++		size_t chunk = min_t(loff_t, size - pos_in, OVL_HS_COPY_CHUNK);
++		ssize_t rd, wr, written = 0;
++
++		rd = kernel_read(src_file, buf, chunk, &pos_in);
++		if (rd < 0) {
++			err = rd;
++			break;
++		}
++		if (rd == 0)
++			break;
++		while (written < rd) {
++			wr = kernel_write(dst_file, buf + written,
++					  rd - written, &pos_out);
++			if (wr < 0) {
++				err = wr;
++				goto out;
++			}
++			written += wr;
++		}
++	}
++
++out:
++	kvfree(buf);
++	fput(src_file);
++	return err;
++}
++
++static void ovl_hs_copy_attrs(struct ovl_fs *ofs, struct inode *src_inode,
++			      struct dentry *dst_dentry)
++{
++	struct iattr attr = {
++		.ia_valid = ATTR_MODE | ATTR_UID | ATTR_GID |
++			    ATTR_ATIME | ATTR_MTIME | ATTR_ATIME_SET | ATTR_MTIME_SET,
++		.ia_mode = src_inode->i_mode,
++		.ia_uid = src_inode->i_uid,
++		.ia_gid = src_inode->i_gid,
++		.ia_atime = inode_get_atime(src_inode),
++		.ia_mtime = inode_get_mtime(src_inode),
++	};
++
++	inode_lock(d_inode(dst_dentry));
++	ovl_do_notify_change(ofs, dst_dentry, &attr);
++	inode_unlock(d_inode(dst_dentry));
++}
++
++/*
++ * Build relative path components from overlay dentry up to sb->s_root.
++ * Returns number of components (>= 1), or <= 0 if unlinked/disconnected.
++ * Components are returned root-to-leaf in comps[0..depth-1] (caller must dput each).
++ */
++static int ovl_hs_collect_relpath(struct super_block *sb, struct dentry *dentry,
++				  struct dentry **comps, int max_depth)
++{
++	struct dentry *cur = dget(dentry);
++	int n = 0, i;
++
++	if (d_unhashed(dentry) || d_really_is_negative(dentry) ||
++	    dentry == sb->s_root) {
++		dput(cur);
++		return -ENOENT;
++	}
++
++	while (cur != sb->s_root) {
++		struct dentry *parent;
++
++		if (n >= max_depth || IS_ROOT(cur)) {
++			dput(cur);
++			for (i = 0; i < n; i++)
++				dput(comps[i]);
++			return -ENOENT;
++		}
++		comps[n++] = cur;
++		parent = dget_parent(cur);
++		if (parent == cur) {
++			dput(parent);
++			for (i = 0; i < n; i++)
++				dput(comps[i]);
++			return -ENOENT;
++		}
++		cur = parent;
++	}
++	dput(cur);
++
++	/* Reverse so comps[0] is top-level child under root and comps[n-1] is dentry */
++	for (i = 0; i < n / 2; i++) {
++		struct dentry *tmp = comps[i];
++		comps[i] = comps[n - 1 - i];
++		comps[n - 1 - i] = tmp;
++	}
++	return n;
++}
++
++enum ovl_hs_path_status {
++	OVL_HS_PATH_REHOME = 0,
++	OVL_HS_PATH_DELETED,
++	OVL_HS_PATH_REPLACED,
++};
++
++/*
++ * Determine whether relpath (comps[0..depth-1]) is still owned by this file in
++ * the active layer stack (caller holds switch_rwsem read lock & creator creds).
++ */
++static enum ovl_hs_path_status ovl_hs_classify_path(struct ovl_fs *ofs,
++						    struct dentry **comps,
++						    int depth,
++						    struct inode *src_inode)
++{
++	struct dentry *cur;
++	int i;
++	unsigned int l;
++	bool found_in_lower = false;
++	bool replaced_in_lower = false;
++
++	/* 1. Check current upper layer for whiteouts, opaque dirs, or foreign upper file */
++	cur = dget(ovl_upper_mnt(ofs)->mnt_root);
++	for (i = 0; i < depth; i++) {
++		struct dentry *next;
++
++		inode_lock_nested(d_inode(cur), I_MUTEX_PARENT);
++		next = ovl_lookup_upper(ofs, comps[i]->d_name.name, cur,
++					comps[i]->d_name.len);
++		inode_unlock(d_inode(cur));
++		dput(cur);
++		if (IS_ERR(next))
++			return OVL_HS_PATH_DELETED;
++		if (d_really_is_negative(next)) {
++			dput(next);
++			break; /* Not present in new upper yet */
++		}
++		if (ovl_upper_is_whiteout(ofs, next)) {
++			dput(next);
++			return OVL_HS_PATH_DELETED;
++		}
++		if (i < depth - 1) {
++			struct path p = { .mnt = ovl_upper_mnt(ofs), .dentry = next };
++			if (!d_is_dir(next)) {
++				dput(next);
++				return OVL_HS_PATH_REPLACED;
++			}
++			if (ovl_get_opaquedir_val(ofs, &p) == 'y') {
++				dput(next);
++				return OVL_HS_PATH_DELETED;
++			}
++			cur = next;
++		} else {
++			/* Leaf already exists in new upper -> foreign replacement! */
++			dput(next);
++			return OVL_HS_PATH_REPLACED;
++		}
++	}
++
++	/* 2. Verify relpath still exists as a regular file in the current lower stack */
++	for (l = 1; l < ofs->numlayer; l++) {
++		struct vfsmount *lmnt = ofs->layers[l].mnt;
++		bool blocked = false;
++
++		cur = dget(lmnt->mnt_root);
++		for (i = 0; i < depth; i++) {
++			struct dentry *next;
++			struct path p;
++
++			inode_lock_nested(d_inode(cur), I_MUTEX_PARENT);
++			next = lookup_one(mnt_idmap(lmnt), comps[i]->d_name.name,
++					  cur, comps[i]->d_name.len);
++			inode_unlock(d_inode(cur));
++			dput(cur);
++			if (IS_ERR(next) || d_really_is_negative(next)) {
++				if (!IS_ERR(next))
++					dput(next);
++				cur = NULL;
++				break;
++			}
++			p.mnt = lmnt;
++			p.dentry = next;
++			if (ovl_path_is_whiteout(ofs, &p)) {
++				dput(next);
++				cur = NULL;
++				blocked = true;
++				break;
++			}
++			if (i < depth - 1) {
++				if (!d_is_dir(next)) {
++					dput(next);
++					cur = NULL;
++					blocked = true;
++					break;
++				}
++				if (ovl_get_opaquedir_val(ofs, &p) == 'y')
++					blocked = true;
++				cur = next;
++			} else {
++				if (d_is_reg(next) && d_inode(next) == src_inode)
++					found_in_lower = true;
++				else if (d_is_reg(next))
++					replaced_in_lower = true;
++				else
++					blocked = true;
++				dput(next);
++				cur = NULL;
++				break;
++			}
++		}
++		if (cur)
++			dput(cur);
++		if (found_in_lower)
++			return OVL_HS_PATH_REHOME;
++		if (replaced_in_lower)
++			return OVL_HS_PATH_REPLACED;
++		if (blocked)
++			return OVL_HS_PATH_DELETED;
++	}
++
++	return OVL_HS_PATH_DELETED;
++}
++
++/*
++ * Create an anonymous (unlinked, i_nlink == 0) CoW copy on the current upper
++ * filesystem, open it with the caller's flags, and install it on file->private_data.
++ */
++static int ovl_hs_create_anon_cow(struct file *file, struct file *old_real,
++				  struct ovl_fs *ofs)
++{
++	struct inode *src_inode = file_inode(old_real);
++	struct ovl_cattr cattr = { .mode = S_IFREG | (src_inode->i_mode & 07777) };
++	struct dentry *temp, *workdir = ofs->workdir;
++	struct path temp_path;
++	struct file *dst_file = NULL, *anon_real = NULL;
++	int err;
++
++	inode_lock_nested(d_inode(workdir), I_MUTEX_PARENT);
++	temp = ovl_create_temp(ofs, workdir, &cattr);
++	inode_unlock(d_inode(workdir));
++	if (IS_ERR(temp))
++		return PTR_ERR(temp);
++
++	temp_path.mnt = ovl_upper_mnt(ofs);
++	temp_path.dentry = temp;
++
++	dst_file = ovl_path_open(&temp_path, O_WRONLY | O_LARGEFILE);
++	if (IS_ERR(dst_file)) {
++		err = PTR_ERR(dst_file);
++		goto out_cleanup;
++	}
++
++	err = ovl_hs_copy_file_data(&old_real->f_path, dst_file,
++				    i_size_read(src_inode));
++	fput(dst_file);
++	if (err)
++		goto out_cleanup;
++
++	ovl_hs_copy_attrs(ofs, src_inode, temp);
++
++	/* Open the anonymous backing with caller's open flags while still linked */
++	anon_real = ovl_open_realfile(file, &temp_path);
++	if (IS_ERR(anon_real)) {
++		err = PTR_ERR(anon_real);
++		goto out_cleanup;
++	}
++	anon_real->f_pos = file->f_pos;
++
++	/* Unlink immediately so i_nlink drops to 0 (pure anonymous backing) */
++	inode_lock_nested(d_inode(workdir), I_MUTEX_PARENT);
++	ovl_cleanup(ofs, d_inode(workdir), temp);
++	inode_unlock(d_inode(workdir));
++	dput(temp);
++
++	spin_lock(&file->f_lock);
++	old_real = file->private_data;
++	file->private_data = anon_real;
++	spin_unlock(&file->f_lock);
++	fput(old_real);
++	return 0;
++
++out_cleanup:
++	inode_lock_nested(d_inode(workdir), I_MUTEX_PARENT);
++	ovl_cleanup(ofs, d_inode(workdir), temp);
++	inode_unlock(d_inode(workdir));
++	dput(temp);
++	return err;
++}
++
++/*
++ * Ensure parent directories comps[0..depth-2] exist in current upper layer.
++ * Returns a referenced dentry to the leaf's parent directory in current upper.
++ */
++static struct dentry *ovl_hs_mkdir_parents(struct ovl_fs *ofs,
++					   struct dentry **comps, int depth)
++{
++	struct dentry *cur = dget(ovl_upper_mnt(ofs)->mnt_root);
++	int i, err;
++
++	for (i = 0; i < depth - 1; i++) {
++		struct dentry *next;
++		umode_t mode = 0755;
++
++		if (d_really_is_positive(comps[i]))
++			mode = d_inode(comps[i])->i_mode & 07777;
++
++		inode_lock_nested(d_inode(cur), I_MUTEX_PARENT);
++		next = ovl_lookup_upper(ofs, comps[i]->d_name.name, cur,
++					comps[i]->d_name.len);
++		if (IS_ERR(next)) {
++			inode_unlock(d_inode(cur));
++			dput(cur);
++			return next;
++		}
++		if (d_really_is_negative(next)) {
++			err = ovl_mkdir_real(ofs, d_inode(cur), &next, mode);
++			if (err) {
++				inode_unlock(d_inode(cur));
++				dput(next);
++				dput(cur);
++				return ERR_PTR(err);
++			}
++		} else if (!d_is_dir(next)) {
++			inode_unlock(d_inode(cur));
++			dput(next);
++			dput(cur);
++			return ERR_PTR(-ENOTDIR);
++		}
++		inode_unlock(d_inode(cur));
++		dput(cur);
++		cur = next;
++	}
++	return cur;
++}
++
++/*
++ * Rehome stale open file to current upper at relpath comps[0..depth-1].
++ * Falls back to anonymous CoW if a concurrent writer created the same name first.
++ */
++static int ovl_hs_rehome_to_upper(struct file *file, struct file *old_real,
++				  struct ovl_fs *ofs, struct dentry **comps,
++				  int depth, u64 cur_gen)
++{
++	struct dentry *dentry = file_dentry(file);
++	struct inode *inode = file_inode(file);
++	struct ovl_inode *oi = OVL_I(inode);
++	struct inode *src_inode = file_inode(old_real);
++	struct ovl_cattr cattr = { .mode = S_IFREG | (src_inode->i_mode & 07777) };
++	struct dentry *upper_parent = NULL, *temp = NULL, *target = NULL;
++	struct dentry *workdir = ofs->workdir, *trap;
++	struct path temp_path, target_path;
++	struct file *dst_file = NULL, *new_real = NULL;
++	const struct qstr *leaf = &comps[depth - 1]->d_name;
++	struct dentry *prev_upper;
++	int err;
++
++	upper_parent = ovl_hs_mkdir_parents(ofs, comps, depth);
++	if (IS_ERR(upper_parent))
++		return PTR_ERR(upper_parent);
++
++	inode_lock_nested(d_inode(workdir), I_MUTEX_PARENT);
++	temp = ovl_create_temp(ofs, workdir, &cattr);
++	inode_unlock(d_inode(workdir));
++	if (IS_ERR(temp)) {
++		err = PTR_ERR(temp);
++		goto out_parent;
++	}
++
++	temp_path.mnt = ovl_upper_mnt(ofs);
++	temp_path.dentry = temp;
++
++	dst_file = ovl_path_open(&temp_path, O_WRONLY | O_LARGEFILE);
++	if (IS_ERR(dst_file)) {
++		err = PTR_ERR(dst_file);
++		goto out_temp;
++	}
++	err = ovl_hs_copy_file_data(&old_real->f_path, dst_file,
++				    i_size_read(src_inode));
++	fput(dst_file);
++	if (err)
++		goto out_temp;
++
++	ovl_hs_copy_attrs(ofs, src_inode, temp);
++
++	/* Atomically rename temp into upper_parent/leaf if target is still absent */
++	trap = lock_rename(workdir, upper_parent);
++	if (IS_ERR(trap)) {
++		err = PTR_ERR(trap);
++		goto out_temp;
++	}
++
++	target = ovl_lookup_upper(ofs, leaf->name, upper_parent, leaf->len);
++	if (IS_ERR(target)) {
++		err = PTR_ERR(target);
++		unlock_rename(workdir, upper_parent);
++		goto out_temp;
++	}
++
++	if (d_really_is_positive(target)) {
++		/* Another branch writer raced and created this path -> anonymous CoW */
++		dput(target);
++		unlock_rename(workdir, upper_parent);
++		inode_lock_nested(d_inode(workdir), I_MUTEX_PARENT);
++		ovl_cleanup(ofs, d_inode(workdir), temp);
++		inode_unlock(d_inode(workdir));
++		dput(temp);
++		dput(upper_parent);
++		return ovl_hs_create_anon_cow(file, old_real, ofs);
++	}
++
++	err = ovl_do_rename(ofs, d_inode(workdir), temp,
++			    d_inode(upper_parent), target, 0);
++	unlock_rename(workdir, upper_parent);
++	if (err) {
++		dput(target);
++		goto out_temp;
++	}
++
++	/* Re-lookup installed upper dentry cleanly */
++	dput(target);
++	inode_lock_nested(d_inode(upper_parent), I_MUTEX_PARENT);
++	target = ovl_lookup_upper(ofs, leaf->name, upper_parent, leaf->len);
++	inode_unlock(d_inode(upper_parent));
++	dput(temp);
++	temp = NULL;
++	if (IS_ERR(target) || d_really_is_negative(target)) {
++		if (!IS_ERR(target))
++			dput(target);
++		err = IS_ERR(target) ? PTR_ERR(target) : -EIO;
++		goto out_parent;
++	}
++
++	target_path.mnt = ovl_upper_mnt(ofs);
++	target_path.dentry = target;
++	new_real = ovl_open_realfile(file, &target_path);
++	if (IS_ERR(new_real)) {
++		err = PTR_ERR(new_real);
++		dput(target);
++		goto out_parent;
++	}
++	new_real->f_pos = file->f_pos;
++
++	/*
++	 * Unhash stale gen inode before promoting it so fresh lookups in cur_gen
++	 * bind cleanly to target without colliding on old hash keys, while sharing
++	 * the exact same underlying upper inode & page cache.
++	 */
++	remove_inode_hash(inode);
++	prev_upper = oi->__upperdentry;
++	WRITE_ONCE(oi->__upperdentry, target); /* transfers ref */
++	ovl_set_upperdata(inode);
++	WRITE_ONCE(oi->checkpoint_gen, cur_gen);
++	ovl_dentry_set_upper_alias(dentry);
++	ovl_dentry_set_gen(dentry, cur_gen);
++	ovl_copyattr(inode);
++	dput(prev_upper);
++
++	spin_lock(&file->f_lock);
++	old_real = file->private_data;
++	file->private_data = new_real;
++	spin_unlock(&file->f_lock);
++	fput(old_real);
++	dput(upper_parent);
++	return 0;
++
++out_temp:
++	if (temp) {
++		inode_lock_nested(d_inode(workdir), I_MUTEX_PARENT);
++		ovl_cleanup(ofs, d_inode(workdir), temp);
++		inode_unlock(d_inode(workdir));
++		dput(temp);
++	}
++out_parent:
++	dput(upper_parent);
++	return err;
++}
++
++/*
++ * Called before write/splice_write/fallocate/MAP_SHARED-write on an overlay file.
++ * Fast path is completely lockless.
++ */
++int ovl_ensure_upper_and_switch(struct file *file)
++{
++	struct dentry *dentry = file_dentry(file);
++	struct inode *inode = file_inode(file);
++	struct ovl_inode *oi = OVL_I(inode);
++	struct super_block *sb = inode->i_sb;
++	struct ovl_fs *ofs = OVL_FS(sb);
++	struct file *old_real;
++	struct dentry **comps = NULL;
++	const struct cred *old_cred;
++	u64 cur_gen;
++	int depth, i, err = 0;
++
++	if (!S_ISREG(inode->i_mode))
++		return 0;
++
++	old_real = READ_ONCE(file->private_data);
++	if (!old_real)
++		return -EIO;
++
++	/* Anonymous CoW backing (or pre-checkpoint unlinked file): keep using it */
++	if (!file_inode(old_real)->i_nlink)
++		return 0;
++
++	cur_gen = (u64)atomic64_read(&ofs->checkpoint_gen);
++	if (READ_ONCE(oi->checkpoint_gen) == cur_gen &&
++	    ovl_upper_mnt(ofs) &&
++	    old_real->f_path.mnt == ovl_upper_mnt(ofs))
++		return 0;
++
++	/* Slow path: oi->lock -> switch_rwsem (strict lock hierarchy) */
++	ovl_inode_lock(inode);
++	down_read(&ofs->switch_rwsem);
++
++	old_real = READ_ONCE(file->private_data);
++	if (!old_real) {
++		err = -EIO;
++		goto out_unlock;
++	}
++	if (!file_inode(old_real)->i_nlink) {
++		err = 0;
++		goto out_unlock;
++	}
++
++	cur_gen = (u64)atomic64_read(&ofs->checkpoint_gen);
++	if (!ovl_upper_mnt(ofs)) {
++		err = -EROFS;
++		goto out_unlock;
++	}
++
++	if (READ_ONCE(oi->checkpoint_gen) == cur_gen &&
++	    old_real->f_path.mnt == ovl_upper_mnt(ofs)) {
++		err = 0;
++		goto out_unlock;
++	}
++
++	/*
++	 * Another open FD on the same inode already rehomed it to current upper:
++	 * reuse the new upper dentry instead of creating a duplicate.
++	 */
++	if (READ_ONCE(oi->checkpoint_gen) == cur_gen &&
++	    oi->__upperdentry &&
++	    ovl_dentry_upper_is_current(ofs, oi->__upperdentry)) {
++		struct path upath = {
++			.mnt = ovl_upper_mnt(ofs),
++			.dentry = oi->__upperdentry,
++		};
++		struct file *new_real = ovl_open_realfile(file, &upath);
++		if (IS_ERR(new_real)) {
++			err = PTR_ERR(new_real);
++		} else {
++			new_real->f_pos = file->f_pos;
++			spin_lock(&file->f_lock);
++			old_real = file->private_data;
++			file->private_data = new_real;
++			spin_unlock(&file->f_lock);
++			fput(old_real);
++			err = 0;
++		}
++		goto out_unlock;
++	}
++
++	err = mnt_want_write(ovl_upper_mnt(ofs));
++	if (err)
++		goto out_unlock;
++
++	old_cred = ovl_override_creds(sb);
++
++	comps = kcalloc(OVL_HS_MAX_DEPTH, sizeof(*comps), GFP_KERNEL);
++	if (!comps) {
++		err = -ENOMEM;
++		goto out_drop_write;
++	}
++
++	depth = ovl_hs_collect_relpath(sb, dentry, comps, OVL_HS_MAX_DEPTH);
++	if (depth <= 0) {
++		err = ovl_hs_create_anon_cow(file, old_real, ofs);
++	} else {
++		enum ovl_hs_path_status st = ovl_hs_classify_path(ofs, comps, depth,
++								  file_inode(old_real));
++		if (st == OVL_HS_PATH_REHOME)
++			err = ovl_hs_rehome_to_upper(file, old_real, ofs, comps, depth, cur_gen);
++		else
++			err = ovl_hs_create_anon_cow(file, old_real, ofs);
++
++		for (i = 0; i < depth; i++)
++			dput(comps[i]);
++	}
++
++	kfree(comps);
++out_drop_write:
++	ovl_revert_creds(old_cred);
++	mnt_drop_write(ovl_upper_mnt(ofs));
++out_unlock:
++	up_read(&ofs->switch_rwsem);
++	ovl_inode_unlock(inode);
++	return err;
++}
++
+diff --git a/fs/overlayfs/inode.c b/fs/overlayfs/inode.c
+--- a/fs/overlayfs/inode.c	2026-12-19 12:46:09.000000000 +0000
++++ b/fs/overlayfs/inode.c	2026-12-26 17:03:53.307053684 +0000
+@@ -31,6 +31,44 @@
+ 	if (err)
+ 		return err;
+ 
++	/* Handle FD-based setattr (e.g., ftruncate) on a stale post-checkpoint FD */
++	if ((attr->ia_valid & ATTR_FILE) && attr->ia_file) {
++		struct file *ovl_file = attr->ia_file;
++		struct file *realfile;
++
++		err = ovl_ensure_upper_and_switch(ovl_file);
++		if (err)
++			return err;
++
++		spin_lock(&ovl_file->f_lock);
++		realfile = get_file(ovl_file->private_data);
++		spin_unlock(&ovl_file->f_lock);
++
++		/* Anonymous CoW backing (unlinked): apply setattr directly to it */
++		if (!file_inode(realfile)->i_nlink) {
++			struct dentry *rd = file_dentry(realfile);
++			struct inode *ri = d_inode(rd);
++			struct iattr rattr = *attr;
++
++			rattr.ia_valid &= ~(ATTR_FILE | ATTR_OPEN);
++			if (rattr.ia_valid & (ATTR_KILL_SUID | ATTR_KILL_SGID))
++				rattr.ia_valid &= ~ATTR_MODE;
++			err = mnt_want_write(realfile->f_path.mnt);
++			if (!err) {
++				inode_lock(ri);
++				old_cred = ovl_override_creds(dentry->d_sb);
++				err = notify_change(mnt_idmap(realfile->f_path.mnt),
++						    rd, &rattr, NULL);
++				ovl_revert_creds(old_cred);
++				inode_unlock(ri);
++				mnt_drop_write(realfile->f_path.mnt);
++			}
++			fput(realfile);
++			return err;
++		}
++		fput(realfile);
++	}
++
+ 	if (attr->ia_valid & ATTR_SIZE) {
+ 		/* Truncate should trigger data copy up as well */
+ 		full_copy_up = true;
+@@ -41,6 +79,17 @@
+ 	else
+ 		err = ovl_copy_up_with_data(dentry);
+ 	if (!err) {
++		/* Never mutate a frozen previous-generation upper inode */
++		down_read(&ofs->switch_rwsem);
++		upperdentry = ovl_dentry_upper(dentry);
++		if (upperdentry && d_inode(upperdentry)->i_nlink &&
++		    !ovl_dentry_upper_is_current(ofs, upperdentry)) {
++			up_read(&ofs->switch_rwsem);
++			return -ESTALE;
++		}
++		up_read(&ofs->switch_rwsem);
++	}
++	if (!err) {
+ 		struct inode *winode = NULL;
+ 
+ 		upperdentry = ovl_dentry_upper(dentry);
+@@ -1058,14 +1107,39 @@
+ 	return inode;
+ }
+ 
++struct ovl_inode_key {
++	struct inode *real;
++	u64 gen;
++	bool is_trap;
++};
++
++static unsigned long ovl_inode_hashval(struct inode *real, u64 gen, bool is_trap)
++{
++	if (is_trap)
++		return (unsigned long)real;
++	return (unsigned long)real ^ (unsigned long)(gen * 0x9e3779b97f4a7c15ULL);
++}
++
+ static int ovl_inode_test(struct inode *inode, void *data)
+ {
+-	return inode->i_private == data;
++	struct ovl_inode_key *k = data;
++
++	if (inode->i_private != k->real)
++		return 0;
++	if (k->is_trap)
++		return IS_DEADDIR(inode) && !ovl_inode_upper(inode) &&
++		       !ovl_inode_lower(inode);
++	if (IS_DEADDIR(inode) && !ovl_inode_upper(inode) && !ovl_inode_lower(inode))
++		return 0;
++	return READ_ONCE(OVL_I(inode)->checkpoint_gen) == k->gen;
+ }
+ 
+ static int ovl_inode_set(struct inode *inode, void *data)
+ {
+-	inode->i_private = data;
++	struct ovl_inode_key *k = data;
++
++	inode->i_private = k->real;
++	OVL_I(inode)->checkpoint_gen = k->gen;
+ 	return 0;
+ }
+ 
+@@ -1110,9 +1184,15 @@
+ struct inode *ovl_lookup_inode(struct super_block *sb, struct dentry *real,
+ 			       bool is_upper)
+ {
+-	struct inode *inode, *key = d_inode(real);
++	struct ovl_inode_key k = {
++		.real = d_inode(real),
++		.gen = (u64)atomic64_read(&OVL_FS(sb)->checkpoint_gen),
++		.is_trap = false,
++	};
++	struct inode *inode;
+ 
+-	inode = ilookup5(sb, (unsigned long) key, ovl_inode_test, key);
++	inode = ilookup5(sb, ovl_inode_hashval(k.real, k.gen, false),
++			 ovl_inode_test, &k);
+ 	if (!inode)
+ 		return NULL;
+ 
+@@ -1127,11 +1207,16 @@
+ 
+ bool ovl_lookup_trap_inode(struct super_block *sb, struct dentry *dir)
+ {
+-	struct inode *key = d_inode(dir);
++	struct ovl_inode_key k = {
++		.real = d_inode(dir),
++		.gen = 0,
++		.is_trap = true,
++	};
+ 	struct inode *trap;
+ 	bool res;
+ 
+-	trap = ilookup5(sb, (unsigned long) key, ovl_inode_test, key);
++	trap = ilookup5(sb, ovl_inode_hashval(k.real, 0, true),
++			ovl_inode_test, &k);
+ 	if (!trap)
+ 		return false;
+ 
+@@ -1149,14 +1234,18 @@
+  */
+ struct inode *ovl_get_trap_inode(struct super_block *sb, struct dentry *dir)
+ {
+-	struct inode *key = d_inode(dir);
++	struct ovl_inode_key k = {
++		.real = d_inode(dir),
++		.gen = 0,
++		.is_trap = true,
++	};
+ 	struct inode *trap;
+ 
+ 	if (!d_is_dir(dir))
+ 		return ERR_PTR(-ENOTDIR);
+ 
+-	trap = iget5_locked(sb, (unsigned long) key, ovl_inode_test,
+-			    ovl_inode_set, key);
++	trap = iget5_locked(sb, ovl_inode_hashval(k.real, 0, true),
++			    ovl_inode_test, ovl_inode_set, &k);
+ 	if (!trap)
+ 		return ERR_PTR(-ENOMEM);
+ 
+@@ -1209,10 +1298,17 @@
+ static struct inode *ovl_iget5(struct super_block *sb, struct inode *newinode,
+ 			       struct inode *key)
+ {
+-	return newinode ? inode_insert5(newinode, (unsigned long) key,
+-					 ovl_inode_test, ovl_inode_set, key) :
+-			  iget5_locked(sb, (unsigned long) key,
+-				       ovl_inode_test, ovl_inode_set, key);
++	struct ovl_inode_key k = {
++		.real = key,
++		.gen = (u64)atomic64_read(&OVL_FS(sb)->checkpoint_gen),
++		.is_trap = false,
++	};
++	unsigned long h = ovl_inode_hashval(k.real, k.gen, false);
++
++	return newinode ? inode_insert5(newinode, h,
++					 ovl_inode_test, ovl_inode_set, &k) :
++			  iget5_locked(sb, h,
++				       ovl_inode_test, ovl_inode_set, &k);
+ }
+ 
+ struct inode *ovl_get_inode(struct super_block *sb,
+diff --git a/fs/overlayfs/Makefile b/fs/overlayfs/Makefile
+--- a/fs/overlayfs/Makefile	2026-12-19 12:46:09.000000000 +0000
++++ b/fs/overlayfs/Makefile	2026-12-26 17:03:53.307053684 +0000
+@@ -6,4 +6,4 @@
+ obj-$(CONFIG_OVERLAY_FS) += overlay.o
+ 
+ overlay-objs := super.o namei.o util.o inode.o file.o dir.o readdir.o \
+-		copy_up.o export.o params.o xattrs.o
++		copy_up.o export.o params.o xattrs.o hotswitch.o
+diff --git a/fs/overlayfs/namei.c b/fs/overlayfs/namei.c
+--- a/fs/overlayfs/namei.c	2026-12-19 12:46:09.000000000 +0000
++++ b/fs/overlayfs/namei.c	2026-12-26 17:03:53.307053684 +0000
+@@ -1300,6 +1300,7 @@
+ 			return err;
+ 
+ 		ovl_stack_cpy(ovl_lowerstack(ctx->oe), ctx->stack, ctx->ctr);
++		ovl_entry_bind_stack(ctx->oe, ofs->active_stack);
+ 	}
+ 
+ 	if (upperopaque)
+@@ -1399,11 +1400,13 @@
+ 	if (dentry->d_name.len > ofs->namelen)
+ 		return ERR_PTR(-ENAMETOOLONG);
+ 
++	down_read(&ofs->switch_rwsem);
+ 	old_cred = ovl_override_creds(dentry->d_sb);
+ 
+ 	err = ovl_lookup_layers(&ctx, &d);
+ 
+ 	ovl_revert_creds(old_cred);
++	up_read(&ofs->switch_rwsem);
+ 	if (ctx.origin_path) {
+ 		dput(ctx.origin_path->dentry);
+ 		kfree(ctx.origin_path);
+diff --git a/fs/overlayfs/overlayfs.h b/fs/overlayfs/overlayfs.h
+--- a/fs/overlayfs/overlayfs.h	2026-12-19 12:46:09.000000000 +0000
++++ b/fs/overlayfs/overlayfs.h	2026-12-26 17:04:56.936914945 +0000
+@@ -5,6 +5,10 @@
+  */
+ 
+ #include <linux/kernel.h>
++#include <linux/ioctl.h>
++#include <linux/kref.h>
++#include <linux/rwsem.h>
++#include <linux/workqueue.h>
+ #include <linux/uuid.h>
+ #include <linux/fs.h>
+ #include <linux/fsverity.h>
+@@ -886,8 +890,29 @@
+ struct dentry *ovl_create_temp(struct ovl_fs *ofs, struct dentry *workdir,
+ 			       struct ovl_cattr *attr);
+ 
++/* DeltaFS hot-switch ioctl ABI */
++#define OVL_IOCTL_MAGIC 'O'
++struct ovl_checkpoint_args {
++	char __user *options;
++	__u32 options_len;
++};
++#define OVL_IOCTL_CHECKPOINT _IOW(OVL_IOCTL_MAGIC, 1, struct ovl_checkpoint_args)
++
++/* hotswitch.c */
++int ovl_hs_wq_init(void);
++void ovl_hs_wq_exit(void);
++void ovl_hs_wq_flush(void);
++int ovl_layer_stack_init_from_ofs(struct ovl_fs *ofs, struct ovl_entry *root_oe);
++void ovl_layer_stack_get(struct ovl_layer_stack *stack);
++void ovl_layer_stack_put(struct ovl_layer_stack *stack);
++void ovl_entry_bind_stack(struct ovl_entry *oe, struct ovl_layer_stack *stack);
++long ovl_dir_ioctl(struct file *file, unsigned int cmd, unsigned long arg);
++int ovl_ensure_upper_and_switch(struct file *file);
++bool ovl_dentry_upper_is_current(struct ovl_fs *ofs, struct dentry *upperdentry);
++
+ /* file.c */
+ extern const struct file_operations ovl_file_operations;
++struct file *ovl_open_realfile(const struct file *file, const struct path *realpath);
+ int ovl_real_fileattr_get(const struct path *realpath, struct fileattr *fa);
+ int ovl_real_fileattr_set(const struct path *realpath, struct fileattr *fa);
+ int ovl_fileattr_get(struct dentry *dentry, struct fileattr *fa);
+diff --git a/fs/overlayfs/ovl_entry.h b/fs/overlayfs/ovl_entry.h
+--- a/fs/overlayfs/ovl_entry.h	2026-12-19 12:46:09.000000000 +0000
++++ b/fs/overlayfs/ovl_entry.h	2026-12-26 17:03:53.307053684 +0000
+@@ -51,8 +51,30 @@
+ 	struct dentry *dentry;
+ };
+ 
++struct ovl_layer_stack {
++	struct kref ref;
++	struct rcu_head rcu;
++	struct work_struct free_work;
++	unsigned int numlayer;
++	unsigned int numfs;
++	unsigned int numdatalayer;
++	struct ovl_layer *layers;
++	struct ovl_sb *fs;
++	struct dentry *workbasedir;
++	struct dentry *workdir;
++	struct dentry *whiteout;
++	bool upperdir_locked;
++	bool workdir_locked;
++	struct inode *workbasedir_trap;
++	struct inode *workdir_trap;
++	char **lowerdirs;
++	char *upperdir;
++	char *workdir_str;
++};
++
+ struct ovl_entry {
+ 	unsigned int __numlower;
++	struct ovl_layer_stack *stack;
+ 	struct ovl_path __lowerstack[];
+ };
+ 
+@@ -92,6 +114,10 @@
+ 	bool no_shared_whiteout;
+ 	/* r/o snapshot of upperdir sb's only taken on volatile mounts */
+ 	errseq_t errseq;
++	/* DeltaFS dynamic layer hot-switching state */
++	struct ovl_layer_stack *active_stack;
++	atomic64_t checkpoint_gen;
++	struct rw_semaphore switch_rwsem;
+ };
+ 
+ /* Number of lower layers, not including data-only layers */
+@@ -156,6 +182,26 @@
+ 	return (unsigned long *) &dentry->d_fsdata;
+ }
+ 
++#define OVL_DENTRY_FLAG_MASK 0xffUL
++#define OVL_DENTRY_GEN_SHIFT 8
++
++static inline u64 ovl_dentry_get_gen(const struct dentry *dentry)
++{
++	return (u64)(((unsigned long)READ_ONCE(dentry->d_fsdata)) >> OVL_DENTRY_GEN_SHIFT);
++}
++
++static inline void ovl_dentry_set_gen(struct dentry *dentry, u64 gen)
++{
++	unsigned long *p = (unsigned long *)&dentry->d_fsdata;
++	unsigned long old, val;
++
++	do {
++		old = READ_ONCE(*p);
++		val = (old & OVL_DENTRY_FLAG_MASK) |
++		      ((unsigned long)gen << OVL_DENTRY_GEN_SHIFT);
++	} while (cmpxchg(p, old, val) != old);
++}
++
+ struct ovl_inode {
+ 	union {
+ 		struct ovl_dir_cache *cache;	/* directory */
+@@ -167,6 +213,7 @@
+ 	struct inode vfs_inode;
+ 	struct dentry *__upperdentry;
+ 	struct ovl_entry *oe;
++	u64 checkpoint_gen;
+ 
+ 	/* synchronize copy up and more */
+ 	struct mutex lock;
+diff --git a/fs/overlayfs/params.c b/fs/overlayfs/params.c
+--- a/fs/overlayfs/params.c	2026-12-19 12:46:09.000000000 +0000
++++ b/fs/overlayfs/params.c	2026-12-26 17:04:56.936914945 +0000
+@@ -753,6 +753,24 @@
+ 	struct vfsmount **mounts;
+ 	unsigned i;
+ 
++	if (ofs->active_stack) {
++		struct ovl_layer_stack *stack = ofs->active_stack;
++
++		stack->whiteout = ofs->whiteout;
++		stack->upperdir_locked = ofs->upperdir_locked;
++		stack->workdir_locked = ofs->workdir_locked;
++		stack->workbasedir_trap = ofs->workbasedir_trap;
++		stack->workdir_trap = ofs->workdir_trap;
++		ofs->active_stack = NULL;
++		ovl_layer_stack_put(stack);
++		rcu_barrier();
++		ovl_hs_wq_flush();
++		if (ofs->creator_cred)
++			put_cred(ofs->creator_cred);
++		kfree(ofs);
++		return;
++	}
++
+ 	ovl_inuse_unlock_all(ofs);
+ 	iput(ofs->workbasedir_trap);
+ 	iput(ofs->workdir_trap);
+@@ -992,7 +1010,10 @@
+ 	struct super_block *sb = dentry->d_sb;
+ 	struct ovl_fs *ofs = OVL_FS(sb);
+ 	size_t nr, nr_merged_lower, nr_lower = 0;
+-	char **lowerdirs = ofs->config.lowerdirs;
++	char **lowerdirs;
++
++	down_read(&ofs->switch_rwsem);
++	lowerdirs = ofs->config.lowerdirs;
+ 
+ 	/*
+ 	 * lowerdirs[0] holds the colon separated list that user provided
+@@ -1041,5 +1062,6 @@
+ 	if (ofs->config.verity_mode != ovl_verity_mode_def())
+ 		seq_printf(m, ",verity=%s",
+ 			   ovl_verity_mode(&ofs->config));
++	up_read(&ofs->switch_rwsem);
+ 	return 0;
+ }
+diff --git a/fs/overlayfs/readdir.c b/fs/overlayfs/readdir.c
+--- a/fs/overlayfs/readdir.c	2026-12-19 12:46:09.000000000 +0000
++++ b/fs/overlayfs/readdir.c	2026-12-26 17:03:53.311053548 +0000
+@@ -55,6 +55,7 @@
+ struct ovl_dir_file {
+ 	bool is_real;
+ 	bool is_upper;
++	u64 checkpoint_gen;
+ 	struct ovl_dir_cache *cache;
+ 	struct list_head *cursor;
+ 	struct file *realfile;
+@@ -983,8 +984,13 @@
+ 	if (!od)
+ 		return -ENOMEM;
+ 
++	down_read(&OVL_FS(inode->i_sb)->switch_rwsem);
+ 	type = ovl_path_real(file->f_path.dentry, &realpath);
++	path_get(&realpath);
++	od->checkpoint_gen = (u64)atomic64_read(&OVL_FS(inode->i_sb)->checkpoint_gen);
++	up_read(&OVL_FS(inode->i_sb)->switch_rwsem);
+ 	realfile = ovl_dir_open_realfile(file, &realpath);
++	path_put(&realpath);
+ 	if (IS_ERR(realfile)) {
+ 		kfree(od);
+ 		return PTR_ERR(realfile);
+@@ -1006,6 +1012,7 @@
+ 	.llseek		= ovl_dir_llseek,
+ 	.fsync		= ovl_dir_fsync,
+ 	.release	= ovl_dir_release,
++	.unlocked_ioctl	= ovl_dir_ioctl,
+ };
+ 
+ int ovl_check_empty_dir(struct dentry *dentry, struct list_head *list)
+diff --git a/fs/overlayfs/super.c b/fs/overlayfs/super.c
+--- a/fs/overlayfs/super.c	2026-12-19 12:46:09.000000000 +0000
++++ b/fs/overlayfs/super.c	2026-12-26 17:04:56.940914812 +0000
+@@ -104,16 +104,29 @@
+ static int ovl_dentry_revalidate_common(struct dentry *dentry,
+ 					unsigned int flags, bool weak)
+ {
++	struct ovl_fs *ofs = OVL_FS(dentry->d_sb);
+ 	struct ovl_entry *oe;
+ 	struct ovl_path *lowerstack;
+ 	struct inode *inode = d_inode_rcu(dentry);
+ 	struct dentry *upper;
++	u64 cur_gen;
+ 	unsigned int i;
+ 	int ret = 1;
+ 
+-	/* Careful in RCU mode */
++	/* Preserve root and active submount mountpoints across layer hot-switches */
++	if (IS_ROOT(dentry) || d_mountpoint(dentry))
++		return 1;
++
++	cur_gen = (u64)atomic64_read(&ofs->checkpoint_gen);
++	if (cur_gen && ovl_dentry_get_gen(dentry) != cur_gen) {
++		if (flags & LOOKUP_RCU)
++			return -ECHILD;
++		return 0;
++	}
++
++	/* Valid negative dentry in the current generation */
+ 	if (!inode)
+-		return -ECHILD;
++		return 1;
+ 
+ 	oe = OVL_I_E(inode);
+ 	lowerstack = ovl_lowerstack(oe);
+@@ -159,6 +172,7 @@
+ 	oi->__upperdentry = NULL;
+ 	oi->lowerdata_redirect = NULL;
+ 	oi->oe = NULL;
++	oi->checkpoint_gen = (u64)atomic64_read(&OVL_FS(sb)->checkpoint_gen);
+ 	mutex_init(&oi->lock);
+ 
+ 	return &oi->vfs_inode;
+@@ -180,6 +194,10 @@
+ 
+ 	dput(oi->__upperdentry);
+ 	ovl_stack_put(ovl_lowerstack(oi->oe), ovl_numlower(oi->oe));
++	if (oi->oe && oi->oe->stack) {
++		ovl_layer_stack_put(oi->oe->stack);
++		oi->oe->stack = NULL;
++	}
+ 	if (S_ISDIR(inode->i_mode))
+ 		ovl_dir_cache_free(inode);
+ 	else
+@@ -220,11 +238,12 @@
+ 	if (!wait)
+ 		return 0;
+ 
++	down_read(&ofs->switch_rwsem);
+ 	upper_sb = ovl_upper_mnt(ofs)->mnt_sb;
+-
+ 	down_read(&upper_sb->s_umount);
+ 	ret = sync_filesystem(upper_sb);
+ 	up_read(&upper_sb->s_umount);
++	up_read(&ofs->switch_rwsem);
+ 
+ 	return ret;
+ }
+@@ -245,9 +264,10 @@
+ 	struct path path;
+ 	int err;
+ 
++	down_read(&ofs->switch_rwsem);
+ 	ovl_path_real(root_dentry, &path);
+-
+ 	err = vfs_statfs(&path, buf);
++	up_read(&ofs->switch_rwsem);
+ 	if (!err) {
+ 		buf->f_namelen = ofs->namelen;
+ 		buf->f_type = OVERLAYFS_SUPER_MAGIC;
+@@ -1333,6 +1353,9 @@
+ 	if (fc->user_ns != current_user_ns())
+ 		goto out_err;
+ 
++	init_rwsem(&ofs->switch_rwsem);
++	atomic64_set(&ofs->checkpoint_gen, 1);
++
+ 	sb->s_d_op = &ovl_dentry_operations;
+ 
+ 	err = -ENOMEM;
+@@ -1497,6 +1520,14 @@
+ 	if (!root_dentry)
+ 		goto out_free_oe;
+ 
++	err = ovl_layer_stack_init_from_ofs(ofs, OVL_I_E(d_inode(root_dentry)));
++	if (err) {
++		dput(root_dentry);
++		goto out_err;
++	}
++	OVL_I(d_inode(root_dentry))->checkpoint_gen = 1;
++	ovl_dentry_set_gen(root_dentry, 1);
++
+ 	sb->s_root = root_dentry;
+ 
+ 	return 0;
+@@ -1548,10 +1579,17 @@
+ 	if (ovl_inode_cachep == NULL)
+ 		return -ENOMEM;
+ 
++	err = ovl_hs_wq_init();
++	if (err) {
++		kmem_cache_destroy(ovl_inode_cachep);
++		return err;
++	}
++
+ 	err = register_filesystem(&ovl_fs_type);
+ 	if (!err)
+ 		return 0;
+ 
++	ovl_hs_wq_exit();
+ 	kmem_cache_destroy(ovl_inode_cachep);
+ 
+ 	return err;
+@@ -1566,6 +1604,7 @@
+ 	 * destroy cache.
+ 	 */
+ 	rcu_barrier();
++	ovl_hs_wq_exit();
+ 	kmem_cache_destroy(ovl_inode_cachep);
+ }
+ 
+diff --git a/fs/overlayfs/util.c b/fs/overlayfs/util.c
+--- a/fs/overlayfs/util.c	2026-12-19 12:46:09.000000000 +0000
++++ b/fs/overlayfs/util.c	2026-12-26 17:03:53.307053684 +0000
+@@ -159,7 +159,13 @@
+ 
+ void ovl_free_entry(struct ovl_entry *oe)
+ {
++	if (!oe)
++		return;
+ 	ovl_stack_put(ovl_lowerstack(oe), ovl_numlower(oe));
++	if (oe->stack) {
++		ovl_layer_stack_put(oe->stack);
++		oe->stack = NULL;
++	}
+ 	kfree(oe);
+ }
+ 
+@@ -189,6 +195,7 @@
+ void ovl_dentry_init_flags(struct dentry *dentry, struct dentry *upperdentry,
+ 			   struct ovl_entry *oe, unsigned int mask)
+ {
++	struct ovl_fs *ofs = OVL_FS(dentry->d_sb);
+ 	struct ovl_path *lowerstack = ovl_lowerstack(oe);
+ 	unsigned int i, flags = 0;
+ 
+@@ -197,6 +204,10 @@
+ 	for (i = 0; i < ovl_numlower(oe) && lowerstack[i].dentry; i++)
+ 		flags |= lowerstack[i].dentry->d_flags;
+ 
++	/* Always retain revalidation hooks so DeltaFS generation checks fire */
++	flags |= OVL_D_REVALIDATE;
++	ovl_dentry_set_gen(dentry, (u64)atomic64_read(&ofs->checkpoint_gen));
++
+ 	spin_lock(&dentry->d_lock);
+ 	dentry->d_flags &= ~mask;
+ 	dentry->d_flags |= flags & mask;

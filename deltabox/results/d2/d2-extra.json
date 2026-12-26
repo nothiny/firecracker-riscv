@@ -1,0 +1,33 @@
+{
+  "ok": true,
+  "results": [
+    {
+      "name": "submount_preservation",
+      "ok": true
+    },
+    {
+      "name": "restore_explicit_rollback",
+      "ok": true
+    },
+    {
+      "name": "multigen_replace_stale_fd",
+      "ok": true
+    },
+    {
+      "name": "atomic_failure_rollback",
+      "ok": true,
+      "errnos": {
+        "nonexistent_upper": 2,
+        "same_upper_ebusy": 16,
+        "overlap_upper_work": 22,
+        "missing_workdir": 22,
+        "overlap_upper_lower": 40,
+        "non_root_fd": 22
+      }
+    },
+    {
+      "name": "cross_checkpoint_exec",
+      "ok": true
+    }
+  ]
+}

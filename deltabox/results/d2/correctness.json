@@ -1,0 +1,296 @@
+{
+  "rows": [
+    {
+      "suite": "test_full.sh",
+      "returncode": 0,
+      "pass": 44,
+      "fail": 0,
+      "warn": 0,
+      "ok": true,
+      "assertions": [
+        {
+          "status": "pass",
+          "label": "T01a: overlay \u8bfb\u53d6 lower \u6b63\u786e"
+        },
+        {
+          "status": "pass",
+          "label": "T01b: copy-up \u5230 upper1"
+        },
+        {
+          "status": "pass",
+          "label": "T01c: checkpoint ioctl \u6210\u529f"
+        },
+        {
+          "status": "pass",
+          "label": "T01d: checkpoint \u540e\u8bfb\u53d6\u6b63\u786e"
+        },
+        {
+          "status": "pass",
+          "label": "T01e: \u5199\u5165\u5230\u65b0 upper2 \u6b63\u786e"
+        },
+        {
+          "status": "pass",
+          "label": "T02a: stale fd \u5199\u5165\u88ab lazy switch \u91cd\u5b9a\u5411\u5230 upper2"
+        },
+        {
+          "status": "pass",
+          "label": "T02b: \u65b0 open \u5199\u5165\u5230 upper2"
+        },
+        {
+          "status": "pass",
+          "label": "T03a: gen1 \u8bfb\u53d6\u6b63\u786e"
+        },
+        {
+          "status": "pass",
+          "label": "T03b: gen2 \u8bfb\u53d6\u6b63\u786e"
+        },
+        {
+          "status": "pass",
+          "label": "T03c: \u7b2c 3 \u6b21 checkpoint \u6210\u529f"
+        },
+        {
+          "status": "pass",
+          "label": "T03d: gen3 \u8bfb\u53d6\u6b63\u786e"
+        },
+        {
+          "status": "pass",
+          "label": "T03e: gen3 \u8ffd\u52a0\u5199\u5165\u6b63\u786e"
+        },
+        {
+          "status": "pass",
+          "label": "T04a: checkpoint \u540e\u521b\u5efa\u6587\u4ef6\u5230 upper2"
+        },
+        {
+          "status": "pass",
+          "label": "T04b: checkpoint \u540e\u5220\u9664\u6587\u4ef6\u6210\u529f"
+        },
+        {
+          "status": "pass",
+          "label": "T04c: checkpoint \u540e\u91cd\u547d\u540d\u6210\u529f"
+        },
+        {
+          "status": "pass",
+          "label": "T05a: checkpoint \u540e\u521b\u5efa\u7b26\u53f7\u94fe\u63a5"
+        },
+        {
+          "status": "pass",
+          "label": "T05b: checkpoint \u540e\u786c\u94fe\u63a5\u521b\u5efa"
+        },
+        {
+          "status": "pass",
+          "label": "T06a: checkpoint \u540e chmod \u6210\u529f"
+        },
+        {
+          "status": "pass",
+          "label": "T06b: checkpoint \u540e truncate \u6210\u529f (size=5)"
+        },
+        {
+          "status": "pass",
+          "label": "T06c: truncate \u540e\u5185\u5bb9\u6b63\u786e"
+        },
+        {
+          "status": "pass",
+          "label": "T07a: \u6df1\u5c42 4 \u7ea7\u76ee\u5f55\u5199\u5165\u6210\u529f"
+        },
+        {
+          "status": "pass",
+          "label": "T07b: \u6df1\u5c42\u76ee\u5f55\u521b\u5efa\u65b0\u6587\u4ef6"
+        },
+        {
+          "status": "pass",
+          "label": "T07c: 6 \u7ea7\u5d4c\u5957\u76ee\u5f55\u521b\u5efa\u6210\u529f"
+        },
+        {
+          "status": "pass",
+          "label": "T08a: readdir \u770b\u5230\u65b0 lower \u7684\u6587\u4ef6"
+        },
+        {
+          "status": "pass",
+          "label": "T08b: 5 \u6b21 readdir \u7ed3\u679c\u4e00\u81f4"
+        },
+        {
+          "status": "pass",
+          "label": "T09a: mmap \u8bfb\u5199\u5728 checkpoint \u540e\u4e0d\u5d29\u6e83"
+        },
+        {
+          "status": "pass",
+          "label": "T10a: \u5168\u90e8 5 \u6b21 checkpoint \u6210\u529f"
+        },
+        {
+          "status": "pass",
+          "label": "T10b: \u65e0\u5199\u5165\u9519\u8bef"
+        },
+        {
+          "status": "pass",
+          "label": "T10c: \u538b\u529b\u6d4b\u8bd5\u540e\u6587\u4ef6\u7cfb\u7edf\u53ef\u7528"
+        },
+        {
+          "status": "pass",
+          "label": "T11a: checkpoint \u540e ftruncate \u5230 100 bytes"
+        },
+        {
+          "status": "pass",
+          "label": "T11b: checkpoint \u540e fallocate \u5230 1MB"
+        },
+        {
+          "status": "pass",
+          "label": "T12a: stale fd \u8bfb\u53d6\u4e0d\u5d29\u6e83"
+        },
+        {
+          "status": "pass",
+          "label": "T12b: stale fd \u5199\u5165\u4e0d\u5d29\u6e83"
+        },
+        {
+          "status": "pass",
+          "label": "T12c: merged \u8bfb\u53d6\u4e0d\u5d29\u6e83"
+        },
+        {
+          "status": "pass",
+          "label": "T13a: checkpoint \u540e\u8bfb\u53d6 lower \u6587\u4ef6\u6b63\u786e"
+        },
+        {
+          "status": "pass",
+          "label": "T13b: stat \u6b63\u5e38"
+        },
+        {
+          "status": "pass",
+          "label": "T13c: readdir \u6b63\u5e38"
+        },
+        {
+          "status": "pass",
+          "label": "T13d: access(R_OK) \u6b63\u5e38"
+        },
+        {
+          "status": "pass",
+          "label": "T13e: \u7eaf\u8bfb\u64cd\u4f5c\u672a\u89e6\u53d1 copy-up"
+        },
+        {
+          "status": "pass",
+          "label": "T14a: 100 \u4e2a\u6587\u4ef6\u5199\u5165\u65e0\u9519\u8bef"
+        },
+        {
+          "status": "pass",
+          "label": "T14b: 100 \u4e2a\u6587\u4ef6\u5168\u90e8 copy-up \u5230 upper2"
+        },
+        {
+          "status": "pass",
+          "label": "T14c: \u62bd\u67e5\u7b2c 50 \u4e2a\u6587\u4ef6\u5185\u5bb9\u6b63\u786e"
+        },
+        {
+          "status": "pass",
+          "label": "T15a: O_APPEND \u5199\u5165\u5185\u5bb9\u6b63\u786e"
+        },
+        {
+          "status": "pass",
+          "label": "T15b: append \u5199\u5165\u5230 upper2"
+        }
+      ]
+    },
+    {
+      "suite": "test_cross_checkpoint_fd_cow.sh",
+      "returncode": 0,
+      "pass": 9,
+      "fail": 0,
+      "warn": 1,
+      "ok": true,
+      "assertions": [
+        {
+          "status": "warn",
+          "label": "Root filesystem is 'ext2/ext3', not XFS \u2014 reflink tests may not work"
+        },
+        {
+          "status": "pass",
+          "label": "[rehome] stale fd write became path-visible"
+        },
+        {
+          "status": "pass",
+          "label": "[rehome] write landed in current upper"
+        },
+        {
+          "status": "pass",
+          "label": "[vanish] fileA hidden by new-branch delete"
+        },
+        {
+          "status": "pass",
+          "label": "[vanish] fileA path stayed absent"
+        },
+        {
+          "status": "pass",
+          "label": "[vanish] stale fd write stayed private/readable"
+        },
+        {
+          "status": "pass",
+          "label": "[foreign] new upper file was not overwritten"
+        },
+        {
+          "status": "pass",
+          "label": "[foreign] stale-fd write stayed anonymous"
+        },
+        {
+          "status": "pass",
+          "label": "No kernel errors"
+        },
+        {
+          "status": "pass",
+          "label": "=== ALL cross-checkpoint fd COW checks passed ==="
+        }
+      ]
+    },
+    {
+      "suite": "test_deleted_open_resurrect.sh",
+      "returncode": 0,
+      "pass": 10,
+      "fail": 0,
+      "warn": 1,
+      "ok": true,
+      "assertions": [
+        {
+          "status": "warn",
+          "label": "Root filesystem is 'ext2/ext3', not XFS \u2014 reflink tests may not work"
+        },
+        {
+          "status": "pass",
+          "label": "[pureupper] path gone after rm (pre-checkpoint)"
+        },
+        {
+          "status": "pass",
+          "label": "[pureupper] path stays gone in merged view (no resurrection)"
+        },
+        {
+          "status": "pass",
+          "label": "[pureupper] no entry in new upper layer"
+        },
+        {
+          "status": "pass",
+          "label": "[pureupper] data readable via stale fd (anonymous inode intact)"
+        },
+        {
+          "status": "pass",
+          "label": "[withlower] path gone after rm (pre-checkpoint)"
+        },
+        {
+          "status": "pass",
+          "label": "[withlower] path stays gone in merged view (no resurrection)"
+        },
+        {
+          "status": "pass",
+          "label": "[withlower] no entry in new upper layer"
+        },
+        {
+          "status": "pass",
+          "label": "[withlower] data readable via stale fd (anonymous inode intact)"
+        },
+        {
+          "status": "pass",
+          "label": "No kernel errors"
+        },
+        {
+          "status": "pass",
+          "label": "=== ALL deleted-open resurrection checks passed ==="
+        }
+      ]
+    }
+  ],
+  "ok": true,
+  "scope": "DeltaFS Linux 6.12.123 RISC-V clean-room correctness suite on XFS reflink=1 (/dev/vdb)"
+}
