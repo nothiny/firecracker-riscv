@@ -1,0 +1,11 @@
+images/
+build/
+linux-6.12.123-deltafs/
+work/
+*.xfs
+*.ext4
+*.img
+*.tar
+*.tar.gz
+*.tar.zst
+*.log
