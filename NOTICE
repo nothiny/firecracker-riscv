@@ -1,0 +1,14 @@
+firecracker-riscv
+Copyright 2026 nothiny
+SPDX-License-Identifier: Apache-2.0
+
+This repository includes a RISC-V port of AWS Firecracker under firecracker/,
+branched from upstream commit 4c4355622379786165d92128ee3c452cc8362fd1:
+
+  Firecracker
+  Copyright 2017-2020 Amazon.com, Inc. or its affiliates. All Rights Reserved.
+  SPDX-License-Identifier: Apache-2.0
+
+  Portions Copyright 2017 The Chromium OS Authors. All rights reserved.
+  See firecracker/NOTICE and firecracker/THIRD-PARTY for full upstream
+  copyright notices and third-party attributions.

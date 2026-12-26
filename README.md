@@ -164,3 +164,9 @@ poweroff
 - **[RISC-V Seccomp 安全策略 (`docs/seccomp.md`)](docs/seccomp.md)**：四类线程（`vmm`/`api`/`vcpu`/`blk_worker`）默认白名单设计与内核态 `SIGSYS` 验证。
 - **[底层问题与修复实录 (`docs/kernel-quirks-and-fixes.md`)](docs/kernel-quirks-and-fixes.md)**：深入剖析 `KVM_IRQFD` 卡死、QEMU TCG AIA `MODE_AUTO` SMP IPI 丢失死锁、`vcpu_timer.c` 快照恢复陷阱、ACPI 低端内存踩踏修复及块队列校验。
 - **[性能评测报告 (`docs/benchmarks.md`)](docs/benchmarks.md)**：统一口径冷启动/恢复加速比（`2.95×`）、VMM RSS（低至 `7.94 MiB`）与 Virtio 磁盘/网络实测数据。
+
+---
+
+## 开源协议
+
+本项目基于 [Apache License 2.0](LICENSE) 开源，与上游 AWS Firecracker 保持一致。完整的版权与第三方组件声明见 [NOTICE](NOTICE) 及 [`firecracker/THIRD-PARTY`](firecracker/THIRD-PARTY)。
