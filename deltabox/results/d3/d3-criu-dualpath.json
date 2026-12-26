@@ -1,0 +1,55 @@
+{
+  "ok": true,
+  "criu_probe": {
+    "version": "Version: 4.3.1",
+    "criu_check_rc": 0,
+    "criu_check_out": "Looks good.",
+    "uffd_noncoop_rc": 0,
+    "uffd_noncoop_out": "uffd-noncoop is supported",
+    "mem_dirty_track_rc": 1,
+    "mem_dirty_track_out": "Warn  (criu/cr-check.c:824): Dirty tracking is OFF. Memory snapshot will not work."
+  },
+  "standalone_criu": {
+    "ok": true,
+    "mem_mb": 16,
+    "dump_ms": 2007.47,
+    "image_mib": 20.96,
+    "eager_restore_ms": 2064.7,
+    "lazy_restore_ms": 640.02,
+    "lazy_daemon_rc": 0,
+    "counter_checkpoint": 3,
+    "counter_advanced": 8,
+    "counter_eager": 6,
+    "counter_lazy": 6
+  },
+  "dualpath_controller": {
+    "ok": true,
+    "ckpt_id": "b6525e4e",
+    "ckpt_ms": 1179.03,
+    "fast_restore_ms": 253.59,
+    "slow_restore_ms": 865.83,
+    "speedup_fast_vs_slow": 3.41,
+    "fast_state": {
+      "ok": true,
+      "pid": 100,
+      "state": {
+        "counter": 202,
+        "tag": "cp2"
+      },
+      "heap_ok": true,
+      "file_val": "v2-saved\n",
+      "extra_exists": false
+    },
+    "slow_state": {
+      "ok": true,
+      "pid": 100,
+      "state": {
+        "counter": 202,
+        "tag": "cp2"
+      },
+      "heap_ok": true,
+      "file_val": "v2-saved\n",
+      "extra_exists": false
+    }
+  }
+}

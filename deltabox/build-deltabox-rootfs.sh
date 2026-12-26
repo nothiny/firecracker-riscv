@@ -174,6 +174,7 @@ if [ -d /repo ]; then
   gcc -O2 -Wall -o /app/ovl_ioctl_bench /repo/ae/vendor/d-overlayfs/agentfs/ovl_ioctl_bench.c
   gcc -O2 -Wall -o /app/bystander_test /repo/ae/vendor/d-overlayfs/agentfs/bystander_test.c
   cp /app/ovl_ioctl /usr/local/bin/ovl_ioctl
+ln -sf /usr/local/bin/busybox /usr/sbin/pivot_root
 fi
 
 echo "[provision] Cleaning apt caches..."
