@@ -11,7 +11,12 @@ Documented fixes:
      openat on riscv64!).
   4. backends/deltabox/gsd/async_resources.py: include '/etc/ld.so.cache' in
      IMMUTABLE_MAPPING_ROOTS (kept mapped r--p by glibc 2.44 on Debian Sid).
-  5. ae/runners/guest/fanout.py: raise child trigger deadline (30s -> 600s) and
+  5. backends/deltabox/gsd/root_sandbox.py: atomic write + os.replace for /state.txt
+     to avoid empty read race in heartbeat().
+  6. backends/deltabox/gsd/sandbox_controller.py: pass setsid_template=True when
+     stashing async_template_warm_pid under DELTABOX_FIXED_ACTIVE_PID so frozen
+     templates do not pin PGID/SID == fixed_active_pid and cause clone3(set_tid) -EEXIST.
+  7. ae/runners/guest/fanout.py: raise child trigger deadline (30s -> 600s) and
      relax trigger poll interval (0.2ms -> 50ms) so waiting children do not starve
      the donor's fork_n loop on 4 emulated TCG vCPUs.
 """
@@ -42,6 +47,16 @@ PATCHES = [
         "/repo/backends/deltabox/gsd/root_sandbox.py",
         'open("/state.txt","w").write(str(n))',
         'open("/state.txt.tmp","w").write(str(n)); os.replace("/state.txt.tmp","/state.txt")',
+    ),
+    (
+        "/repo/backends/deltabox/gsd/sandbox_controller.py",
+        """            async_template_warm_pid = self.template_pool.request_stash_template(
+                self.agent_pid, new_id, timeout=2.0, fresh_pidns=False,
+                clear_soft_dirty_template=self.fixed_active_pid is not None)""",
+        """            async_template_warm_pid = self.template_pool.request_stash_template(
+                self.agent_pid, new_id, timeout=2.0, fresh_pidns=False,
+                setsid_template=(self.fixed_active_pid is not None),
+                clear_soft_dirty_template=self.fixed_active_pid is not None)""",
     ),
     (
         "/repo/ae/runners/guest/fanout.py",

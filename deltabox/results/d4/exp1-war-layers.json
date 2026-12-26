@@ -1,0 +1,321 @@
+{
+  "ok": true,
+  "fig9a_fixed_4kib_war": {
+    "ext4": [
+      {
+        "file_size_kib": 4,
+        "logical_write_bytes": 4096,
+        "physical_io_bytes": 94208,
+        "war_physical": 23.0,
+        "fiemap_unique_bytes": 4096,
+        "fiemap_shared_bytes": 0,
+        "war_fiemap_unique": 1.0,
+        "latency_ms": 35.79
+      },
+      {
+        "file_size_kib": 16,
+        "logical_write_bytes": 4096,
+        "physical_io_bytes": 106496,
+        "war_physical": 26.0,
+        "fiemap_unique_bytes": 16384,
+        "fiemap_shared_bytes": 0,
+        "war_fiemap_unique": 4.0,
+        "latency_ms": 21.89
+      },
+      {
+        "file_size_kib": 64,
+        "logical_write_bytes": 4096,
+        "physical_io_bytes": 155648,
+        "war_physical": 38.0,
+        "fiemap_unique_bytes": 65536,
+        "fiemap_shared_bytes": 0,
+        "war_fiemap_unique": 16.0,
+        "latency_ms": 20.76
+      },
+      {
+        "file_size_kib": 256,
+        "logical_write_bytes": 4096,
+        "physical_io_bytes": 352256,
+        "war_physical": 86.0,
+        "fiemap_unique_bytes": 262144,
+        "fiemap_shared_bytes": 0,
+        "war_fiemap_unique": 64.0,
+        "latency_ms": 44.67
+      },
+      {
+        "file_size_kib": 1024,
+        "logical_write_bytes": 4096,
+        "physical_io_bytes": 1138688,
+        "war_physical": 278.0,
+        "fiemap_unique_bytes": 1048576,
+        "fiemap_shared_bytes": 0,
+        "war_fiemap_unique": 256.0,
+        "latency_ms": 164.01
+      },
+      {
+        "file_size_kib": 4096,
+        "logical_write_bytes": 4096,
+        "physical_io_bytes": 4284416,
+        "war_physical": 1046.0,
+        "fiemap_unique_bytes": 4194304,
+        "fiemap_shared_bytes": 0,
+        "war_fiemap_unique": 1024.0,
+        "latency_ms": 564.17
+      },
+      {
+        "file_size_kib": 16384,
+        "logical_write_bytes": 4096,
+        "physical_io_bytes": 23855104,
+        "war_physical": 5824.0,
+        "fiemap_unique_bytes": 16777216,
+        "fiemap_shared_bytes": 0,
+        "war_fiemap_unique": 4096.0,
+        "latency_ms": 2818.8
+      }
+    ],
+    "xfs_reflink0": [
+      {
+        "file_size_kib": 4,
+        "logical_write_bytes": 4096,
+        "physical_io_bytes": 12800,
+        "war_physical": 3.12,
+        "fiemap_unique_bytes": 4096,
+        "fiemap_shared_bytes": 0,
+        "war_fiemap_unique": 1.0,
+        "latency_ms": 18.95
+      },
+      {
+        "file_size_kib": 16,
+        "logical_write_bytes": 4096,
+        "physical_io_bytes": 25088,
+        "war_physical": 6.12,
+        "fiemap_unique_bytes": 16384,
+        "fiemap_shared_bytes": 0,
+        "war_fiemap_unique": 4.0,
+        "latency_ms": 9.9
+      },
+      {
+        "file_size_kib": 64,
+        "logical_write_bytes": 4096,
+        "physical_io_bytes": 74240,
+        "war_physical": 18.12,
+        "fiemap_unique_bytes": 65536,
+        "fiemap_shared_bytes": 0,
+        "war_fiemap_unique": 16.0,
+        "latency_ms": 10.39
+      },
+      {
+        "file_size_kib": 256,
+        "logical_write_bytes": 4096,
+        "physical_io_bytes": 271872,
+        "war_physical": 66.38,
+        "fiemap_unique_bytes": 262144,
+        "fiemap_shared_bytes": 0,
+        "war_fiemap_unique": 64.0,
+        "latency_ms": 48.94
+      },
+      {
+        "file_size_kib": 1024,
+        "logical_write_bytes": 4096,
+        "physical_io_bytes": 1058304,
+        "war_physical": 258.38,
+        "fiemap_unique_bytes": 1048576,
+        "fiemap_shared_bytes": 0,
+        "war_fiemap_unique": 256.0,
+        "latency_ms": 30.2
+      },
+      {
+        "file_size_kib": 4096,
+        "logical_write_bytes": 4096,
+        "physical_io_bytes": 4204032,
+        "war_physical": 1026.38,
+        "fiemap_unique_bytes": 4194304,
+        "fiemap_shared_bytes": 0,
+        "war_fiemap_unique": 1024.0,
+        "latency_ms": 63.14
+      },
+      {
+        "file_size_kib": 16384,
+        "logical_write_bytes": 4096,
+        "physical_io_bytes": 16786944,
+        "war_physical": 4098.38,
+        "fiemap_unique_bytes": 16777216,
+        "fiemap_shared_bytes": 0,
+        "war_fiemap_unique": 4096.0,
+        "latency_ms": 473.21
+      }
+    ],
+    "xfs_reflink1": [
+      {
+        "file_size_kib": 4,
+        "logical_write_bytes": 4096,
+        "physical_io_bytes": 10240,
+        "war_physical": 2.5,
+        "fiemap_unique_bytes": 4096,
+        "fiemap_shared_bytes": 0,
+        "war_fiemap_unique": 1.0,
+        "latency_ms": 34.58
+      },
+      {
+        "file_size_kib": 16,
+        "logical_write_bytes": 4096,
+        "physical_io_bytes": 10240,
+        "war_physical": 2.5,
+        "fiemap_unique_bytes": 4096,
+        "fiemap_shared_bytes": 12288,
+        "war_fiemap_unique": 1.0,
+        "latency_ms": 21.74
+      },
+      {
+        "file_size_kib": 64,
+        "logical_write_bytes": 4096,
+        "physical_io_bytes": 10240,
+        "war_physical": 2.5,
+        "fiemap_unique_bytes": 4096,
+        "fiemap_shared_bytes": 61440,
+        "war_fiemap_unique": 1.0,
+        "latency_ms": 14.67
+      },
+      {
+        "file_size_kib": 256,
+        "logical_write_bytes": 4096,
+        "physical_io_bytes": 8704,
+        "war_physical": 2.12,
+        "fiemap_unique_bytes": 4096,
+        "fiemap_shared_bytes": 258048,
+        "war_fiemap_unique": 1.0,
+        "latency_ms": 13.02
+      },
+      {
+        "file_size_kib": 1024,
+        "logical_write_bytes": 4096,
+        "physical_io_bytes": 8704,
+        "war_physical": 2.12,
+        "fiemap_unique_bytes": 4096,
+        "fiemap_shared_bytes": 1044480,
+        "war_fiemap_unique": 1.0,
+        "latency_ms": 11.78
+      },
+      {
+        "file_size_kib": 4096,
+        "logical_write_bytes": 4096,
+        "physical_io_bytes": 8704,
+        "war_physical": 2.12,
+        "fiemap_unique_bytes": 4096,
+        "fiemap_shared_bytes": 4190208,
+        "war_fiemap_unique": 1.0,
+        "latency_ms": 12.02
+      },
+      {
+        "file_size_kib": 16384,
+        "logical_write_bytes": 4096,
+        "physical_io_bytes": 8704,
+        "war_physical": 2.12,
+        "fiemap_unique_bytes": 4096,
+        "fiemap_shared_bytes": 16773120,
+        "war_fiemap_unique": 1.0,
+        "latency_ms": 11.37
+      }
+    ]
+  },
+  "fig9b_swesearch_trace_war": {
+    "ext4": {
+      "steps": 12,
+      "edits_per_step": 3,
+      "logical_write_bytes": 147456,
+      "physical_io_bytes": 46338048,
+      "war_physical": 314.25,
+      "fiemap_unique_bytes": 37355520,
+      "fiemap_shared_bytes": 0,
+      "war_fiemap_unique": 253.33,
+      "trace_wall_ms": 5236.29
+    },
+    "xfs_reflink0": {
+      "steps": 12,
+      "edits_per_step": 3,
+      "logical_write_bytes": 147456,
+      "physical_io_bytes": 37681664,
+      "war_physical": 255.55,
+      "fiemap_unique_bytes": 37355520,
+      "fiemap_shared_bytes": 0,
+      "war_fiemap_unique": 253.33,
+      "trace_wall_ms": 2858.86
+    },
+    "xfs_reflink1": {
+      "steps": 12,
+      "edits_per_step": 3,
+      "logical_write_bytes": 147456,
+      "physical_io_bytes": 194560,
+      "war_physical": 1.32,
+      "fiemap_unique_bytes": 147456,
+      "fiemap_shared_bytes": 37208064,
+      "war_fiemap_unique": 1.0,
+      "trace_wall_ms": 551.03
+    }
+  },
+  "fig9c_layer_depth_scaling": [
+    {
+      "layers": 2,
+      "ioctl_mean_ms": 1.349,
+      "ioctl_p50_ms": 1.345,
+      "ioctl_p95_ms": 1.784,
+      "cold_lookup_p50_us": 4232.3,
+      "cold_lookup_p95_us": 5230.0,
+      "warm_lookup_p50_us": 982.3
+    },
+    {
+      "layers": 4,
+      "ioctl_mean_ms": 2.302,
+      "ioctl_p50_ms": 1.672,
+      "ioctl_p95_ms": 7.23,
+      "cold_lookup_p50_us": 4227.6,
+      "cold_lookup_p95_us": 5637.0,
+      "warm_lookup_p50_us": 975.8
+    },
+    {
+      "layers": 8,
+      "ioctl_mean_ms": 3.695,
+      "ioctl_p50_ms": 1.243,
+      "ioctl_p95_ms": 17.772,
+      "cold_lookup_p50_us": 4250.5,
+      "cold_lookup_p95_us": 5475.6,
+      "warm_lookup_p50_us": 803.9
+    },
+    {
+      "layers": 16,
+      "ioctl_mean_ms": 6.25,
+      "ioctl_p50_ms": 2.433,
+      "ioctl_p95_ms": 27.613,
+      "cold_lookup_p50_us": 4941.0,
+      "cold_lookup_p95_us": 6385.4,
+      "warm_lookup_p50_us": 949.5
+    },
+    {
+      "layers": 32,
+      "ioctl_mean_ms": 5.461,
+      "ioctl_p50_ms": 3.333,
+      "ioctl_p95_ms": 19.228,
+      "cold_lookup_p50_us": 5120.6,
+      "cold_lookup_p95_us": 6810.3,
+      "warm_lookup_p50_us": 994.4
+    },
+    {
+      "layers": 64,
+      "ioctl_mean_ms": 8.189,
+      "ioctl_p50_ms": 4.174,
+      "ioctl_p95_ms": 28.299,
+      "cold_lookup_p50_us": 5620.5,
+      "cold_lookup_p95_us": 7240.8,
+      "warm_lookup_p50_us": 952.4
+    },
+    {
+      "layers": 128,
+      "ioctl_mean_ms": 11.025,
+      "ioctl_p50_ms": 7.475,
+      "ioctl_p95_ms": 34.359,
+      "cold_lookup_p50_us": 7491.8,
+      "cold_lookup_p95_us": 10791.3,
+      "warm_lookup_p50_us": 762.8
+    }
+  ]
+}

@@ -1,0 +1,333 @@
+{
+  "ok": true,
+  "archetypes": {
+    "django": {
+      "config": {
+        "name": "django",
+        "repo_mb": 24,
+        "n_files": 48,
+        "heap_mb": 12,
+        "replay_cpu_ms": 180
+      },
+      "replay_cp": {
+        "ck_p50_ms": 1940.63,
+        "ck_mean_ms": 1927.52,
+        "rs_p50_ms": 3254.42,
+        "rs_mean_ms": 3383.65,
+        "ck_samples": [
+          1992.54,
+          2312.9,
+          1888.72,
+          1515.9
+        ],
+        "rs_samples": [
+          3173.46,
+          2967.79,
+          4057.97,
+          3335.37
+        ]
+      },
+      "criu_cp": {
+        "ck_p50_ms": 1225.12,
+        "ck_fs_p50_ms": 472.75,
+        "ck_criu_p50_ms": 759.33,
+        "rs_p50_ms": 1488.78,
+        "rs_fs_p50_ms": 431.92,
+        "rs_criu_lazy_p50_ms": 731.89,
+        "ck_samples": [
+          4268.01,
+          1057.83,
+          1034.78,
+          1392.41
+        ],
+        "rs_samples": [
+          1604.63,
+          1465.12,
+          1492.12,
+          1485.44
+        ]
+      },
+      "deltabox_rv": {
+        "ck_wall_p50_ms": 371.89,
+        "ck_fs_hotswitch_p50_ms": 6.14,
+        "ck_template_stash_p50_ms": 328.59,
+        "ck_criu_async_p50_ms": 553.18,
+        "rs_fast_wall_p50_ms": 169.59,
+        "rs_fast_crit_p50_ms": 126.96,
+        "rs_fast_fs_p50_ms": 4.81,
+        "rs_fast_fork_wait_p50_ms": 118.78,
+        "rs_slow_wall_p50_ms": 878.94,
+        "rs_slow_fs_p50_ms": 3.75,
+        "rs_slow_criu_lazy_p50_ms": 593.18,
+        "ck_samples": [
+          441.27,
+          337.98,
+          308.26,
+          405.8
+        ],
+        "rs_fast_samples": [
+          150.61,
+          188.58,
+          208.53,
+          146.15
+        ],
+        "rs_slow_samples": [
+          912.62,
+          845.27
+        ]
+      }
+    },
+    "sympy": {
+      "config": {
+        "name": "sympy",
+        "repo_mb": 28,
+        "n_files": 56,
+        "heap_mb": 20,
+        "replay_cpu_ms": 320
+      },
+      "replay_cp": {
+        "ck_p50_ms": 1474.61,
+        "ck_mean_ms": 1597.75,
+        "rs_p50_ms": 3450.4,
+        "rs_mean_ms": 3467.61,
+        "ck_samples": [
+          982.3,
+          956.32,
+          1966.92,
+          2485.44
+        ],
+        "rs_samples": [
+          3428.87,
+          3415.82,
+          3553.82,
+          3471.93
+        ]
+      },
+      "criu_cp": {
+        "ck_p50_ms": 1912.53,
+        "ck_fs_p50_ms": 553.25,
+        "ck_criu_p50_ms": 1039.05,
+        "rs_p50_ms": 1534.96,
+        "rs_fs_p50_ms": 454.8,
+        "rs_criu_lazy_p50_ms": 750.93,
+        "ck_samples": [
+          2038.1,
+          1397.86,
+          1786.96,
+          2682.39
+        ],
+        "rs_samples": [
+          1560.05,
+          1675.67,
+          1509.86,
+          1499.32
+        ]
+      },
+      "deltabox_rv": {
+        "ck_wall_p50_ms": 374.88,
+        "ck_fs_hotswitch_p50_ms": 4.6,
+        "ck_template_stash_p50_ms": 334.21,
+        "ck_criu_async_p50_ms": 625.98,
+        "rs_fast_wall_p50_ms": 162.11,
+        "rs_fast_crit_p50_ms": 116.56,
+        "rs_fast_fs_p50_ms": 4.27,
+        "rs_fast_fork_wait_p50_ms": 110.03,
+        "rs_slow_wall_p50_ms": 830.34,
+        "rs_slow_fs_p50_ms": 3.54,
+        "rs_slow_criu_lazy_p50_ms": 544.95,
+        "ck_samples": [
+          377.1,
+          344.48,
+          372.65,
+          749.01
+        ],
+        "rs_fast_samples": [
+          153.94,
+          221.3,
+          157.04,
+          167.17
+        ],
+        "rs_slow_samples": [
+          844.53,
+          816.14
+        ]
+      }
+    },
+    "scientific": {
+      "config": {
+        "name": "scientific",
+        "repo_mb": 32,
+        "n_files": 32,
+        "heap_mb": 28,
+        "replay_cpu_ms": 420
+      },
+      "replay_cp": {
+        "ck_p50_ms": 681.64,
+        "ck_mean_ms": 732.69,
+        "rs_p50_ms": 3588.84,
+        "rs_mean_ms": 3563.36,
+        "ck_samples": [
+          698.95,
+          659.74,
+          664.33,
+          907.75
+        ],
+        "rs_samples": [
+          3445.29,
+          3562.57,
+          3615.11,
+          3630.48
+        ]
+      },
+      "criu_cp": {
+        "ck_p50_ms": 1694.0,
+        "ck_fs_p50_ms": 531.93,
+        "ck_criu_p50_ms": 676.59,
+        "rs_p50_ms": 1619.94,
+        "rs_fs_p50_ms": 492.89,
+        "rs_criu_lazy_p50_ms": 750.33,
+        "ck_samples": [
+          2150.2,
+          1172.21,
+          1237.8,
+          3497.67
+        ],
+        "rs_samples": [
+          1602.05,
+          1568.12,
+          1679.47,
+          1637.83
+        ]
+      },
+      "deltabox_rv": {
+        "ck_wall_p50_ms": 370.38,
+        "ck_fs_hotswitch_p50_ms": 4.58,
+        "ck_template_stash_p50_ms": 328.14,
+        "ck_criu_async_p50_ms": 755.81,
+        "rs_fast_wall_p50_ms": 198.53,
+        "rs_fast_crit_p50_ms": 148.19,
+        "rs_fast_fs_p50_ms": 4.21,
+        "rs_fast_fork_wait_p50_ms": 140.75,
+        "rs_slow_wall_p50_ms": 900.93,
+        "rs_slow_fs_p50_ms": 3.58,
+        "rs_slow_criu_lazy_p50_ms": 621.6,
+        "ck_samples": [
+          355.57,
+          385.19,
+          329.77,
+          824.08
+        ],
+        "rs_fast_samples": [
+          162.36,
+          206.16,
+          207.49,
+          190.89
+        ],
+        "rs_slow_samples": [
+          896.22,
+          905.64
+        ]
+      }
+    },
+    "tools": {
+      "config": {
+        "name": "tools",
+        "repo_mb": 16,
+        "n_files": 64,
+        "heap_mb": 8,
+        "replay_cpu_ms": 120
+      },
+      "replay_cp": {
+        "ck_p50_ms": 981.31,
+        "ck_mean_ms": 1000.17,
+        "rs_p50_ms": 2874.08,
+        "rs_mean_ms": 2870.36,
+        "ck_samples": [
+          970.15,
+          990.5,
+          1067.92,
+          972.12
+        ],
+        "rs_samples": [
+          2866.02,
+          2882.14,
+          2933.77,
+          2799.5
+        ]
+      },
+      "criu_cp": {
+        "ck_p50_ms": 1022.83,
+        "ck_fs_p50_ms": 453.46,
+        "ck_criu_p50_ms": 557.39,
+        "rs_p50_ms": 1480.24,
+        "rs_fs_p50_ms": 406.2,
+        "rs_criu_lazy_p50_ms": 763.46,
+        "ck_samples": [
+          1639.32,
+          1036.03,
+          1008.44,
+          1009.64
+        ],
+        "rs_samples": [
+          1478.84,
+          1418.02,
+          1481.65,
+          1538.51
+        ]
+      },
+      "deltabox_rv": {
+        "ck_wall_p50_ms": 362.06,
+        "ck_fs_hotswitch_p50_ms": 4.0,
+        "ck_template_stash_p50_ms": 321.5,
+        "ck_criu_async_p50_ms": 580.88,
+        "rs_fast_wall_p50_ms": 152.93,
+        "rs_fast_crit_p50_ms": 109.31,
+        "rs_fast_fs_p50_ms": 3.42,
+        "rs_fast_fork_wait_p50_ms": 101.63,
+        "rs_slow_wall_p50_ms": 872.85,
+        "rs_slow_fs_p50_ms": 3.57,
+        "rs_slow_criu_lazy_p50_ms": 572.94,
+        "ck_samples": [
+          375.55,
+          328.96,
+          348.56,
+          387.95
+        ],
+        "rs_fast_samples": [
+          153.39,
+          144.14,
+          235.0,
+          152.46
+        ],
+        "rs_slow_samples": [
+          867.7,
+          877.99
+        ]
+      }
+    }
+  },
+  "aggregate_median": {
+    "replay_cp": {
+      "ck_ms": 1227.96,
+      "rs_ms": 3352.41
+    },
+    "criu_cp": {
+      "ck_ms": 1459.56,
+      "rs_ms": 1511.87,
+      "rs_fs_ms": 443.36,
+      "rs_criu_lazy_ms": 750.63
+    },
+    "deltabox_rv": {
+      "ck_ms": 371.13,
+      "ck_fs_ms": 4.59,
+      "ck_stash_ms": 328.37,
+      "ck_criu_async_ms": 603.43,
+      "rs_fast_wall_ms": 165.85,
+      "rs_fast_crit_ms": 121.76,
+      "rs_fast_fs_ms": 4.24,
+      "rs_slow_wall_ms": 875.89,
+      "rs_slow_fs_ms": 3.58,
+      "rs_slow_criu_lazy_ms": 583.06
+    }
+  }
+}

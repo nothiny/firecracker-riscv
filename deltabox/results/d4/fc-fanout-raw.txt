@@ -1,0 +1,9 @@
+=== FC-CoW Multi-VM Fan-Out Benchmark (1 vCPU, 256 MiB, 64 MiB resident Python heap) ===
+FC_FAN_SRC vcpus=1 mem_mib=256 boot_ms=5090 src_rss_kb=101092
+FC_FAN_SNAP vcpus=1 mem_mib=256 snap_ms=1950 mem_kb=262144
+FC_FANOUT n=1 vcpus=1 mem_mib=256 wall_ms=2160 sum_rss_kb=10612 sum_pss_kb=10604
+FC_FANOUT n=2 vcpus=1 mem_mib=256 wall_ms=1600 sum_rss_kb=20132 sum_pss_kb=11120
+FC_FANOUT n=4 vcpus=1 mem_mib=256 wall_ms=1980 sum_rss_kb=40064 sum_pss_kb=12660
+FC_FANOUT n=8 vcpus=1 mem_mib=256 wall_ms=4270 sum_rss_kb=84648 sum_pss_kb=16677
+FC_FANOUT n=16 vcpus=1 mem_mib=256 wall_ms=12530 sum_rss_kb=170948 sum_pss_kb=23772
+=== FC-CoW FAN-OUT BENCHMARK COMPLETE ===

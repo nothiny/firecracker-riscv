@@ -1,0 +1,323 @@
+{
+  "ok": true,
+  "platform": "QEMU 10.2.4 TCG -> RISC-V Linux 6.12.123 KVM -> Firecracker v1.20.0-dev riscv64",
+  "single_vm_by_mem_mib": {
+    "256": {
+      "mem_mib": 256,
+      "vcpus": 4,
+      "ckpts_sync0": [
+        {
+          "run": 1,
+          "pause_ms": 30,
+          "create_ms": 1340,
+          "resume_ms": 30,
+          "total_ms": 1400,
+          "snap_kb": 12,
+          "mem_kb": 262144
+        },
+        {
+          "run": 2,
+          "pause_ms": 20,
+          "create_ms": 970,
+          "resume_ms": 20,
+          "total_ms": 1010,
+          "snap_kb": 12,
+          "mem_kb": 262144
+        },
+        {
+          "run": 3,
+          "pause_ms": 30,
+          "create_ms": 950,
+          "resume_ms": 30,
+          "total_ms": 1010,
+          "snap_kb": 12,
+          "mem_kb": 262144
+        }
+      ],
+      "ckpts_sync1": [
+        {
+          "run": 4,
+          "pause_ms": 20,
+          "create_ms": 970,
+          "resume_ms": 30,
+          "total_ms": 1020,
+          "snap_kb": 12,
+          "mem_kb": 262144
+        }
+      ],
+      "restores": [
+        {
+          "run": 1,
+          "spawn_ms": 70,
+          "load_ms": 920,
+          "ack_ms": 180,
+          "total_ms": 1170,
+          "rss_mib": 10.19,
+          "pss_mib": 10.17
+        },
+        {
+          "run": 2,
+          "spawn_ms": 70,
+          "load_ms": 910,
+          "ack_ms": 130,
+          "total_ms": 1110,
+          "rss_mib": 10.32,
+          "pss_mib": 10.3
+        },
+        {
+          "run": 3,
+          "spawn_ms": 70,
+          "load_ms": 1070,
+          "ack_ms": 130,
+          "total_ms": 1270,
+          "rss_mib": 10.31,
+          "pss_mib": 10.29
+        }
+      ],
+      "boot_ms": 6110,
+      "src_rss_mib": 101.37,
+      "ck_sync0_p50_ms": 1010,
+      "ck_sync0_mean_ms": 1140,
+      "ck_sync1_ms": 1020,
+      "rs_p50_ms": 1170,
+      "rs_mean_ms": 1183.33,
+      "rs_load_p50_ms": 920,
+      "rs_pss_p50_mib": 10.29
+    },
+    "512": {
+      "mem_mib": 512,
+      "vcpus": 4,
+      "ckpts_sync0": [
+        {
+          "run": 1,
+          "pause_ms": 20,
+          "create_ms": 3360,
+          "resume_ms": 30,
+          "total_ms": 3410,
+          "snap_kb": 12,
+          "mem_kb": 524288
+        },
+        {
+          "run": 2,
+          "pause_ms": 30,
+          "create_ms": 2160,
+          "resume_ms": 30,
+          "total_ms": 2220,
+          "snap_kb": 12,
+          "mem_kb": 524288
+        },
+        {
+          "run": 3,
+          "pause_ms": 20,
+          "create_ms": 1870,
+          "resume_ms": 30,
+          "total_ms": 1920,
+          "snap_kb": 12,
+          "mem_kb": 524288
+        }
+      ],
+      "ckpts_sync1": [
+        {
+          "run": 4,
+          "pause_ms": 20,
+          "create_ms": 1860,
+          "resume_ms": 30,
+          "total_ms": 1910,
+          "snap_kb": 12,
+          "mem_kb": 524288
+        }
+      ],
+      "restores": [
+        {
+          "run": 1,
+          "spawn_ms": 70,
+          "load_ms": 900,
+          "ack_ms": 200,
+          "total_ms": 1170,
+          "rss_mib": 10.32,
+          "pss_mib": 10.3
+        },
+        {
+          "run": 2,
+          "spawn_ms": 70,
+          "load_ms": 990,
+          "ack_ms": 100,
+          "total_ms": 1160,
+          "rss_mib": 9.82,
+          "pss_mib": 9.81
+        },
+        {
+          "run": 3,
+          "spawn_ms": 70,
+          "load_ms": 900,
+          "ack_ms": 130,
+          "total_ms": 1100,
+          "rss_mib": 10.14,
+          "pss_mib": 10.12
+        }
+      ],
+      "boot_ms": 6640,
+      "src_rss_mib": 106.22,
+      "ck_sync0_p50_ms": 2220,
+      "ck_sync0_mean_ms": 2516.67,
+      "ck_sync1_ms": 1910,
+      "rs_p50_ms": 1160,
+      "rs_mean_ms": 1143.33,
+      "rs_load_p50_ms": 900,
+      "rs_pss_p50_mib": 10.12
+    },
+    "1024": {
+      "mem_mib": 1024,
+      "vcpus": 4,
+      "ckpts_sync0": [
+        {
+          "run": 1,
+          "pause_ms": 20,
+          "create_ms": 6360,
+          "resume_ms": 30,
+          "total_ms": 6410,
+          "snap_kb": 12,
+          "mem_kb": 1048576
+        },
+        {
+          "run": 2,
+          "pause_ms": 30,
+          "create_ms": 3690,
+          "resume_ms": 30,
+          "total_ms": 3750,
+          "snap_kb": 12,
+          "mem_kb": 1048576
+        },
+        {
+          "run": 3,
+          "pause_ms": 30,
+          "create_ms": 3680,
+          "resume_ms": 20,
+          "total_ms": 3730,
+          "snap_kb": 12,
+          "mem_kb": 1048576
+        }
+      ],
+      "ckpts_sync1": [
+        {
+          "run": 4,
+          "pause_ms": 20,
+          "create_ms": 3680,
+          "resume_ms": 30,
+          "total_ms": 3730,
+          "snap_kb": 12,
+          "mem_kb": 1048576
+        }
+      ],
+      "restores": [
+        {
+          "run": 1,
+          "spawn_ms": 70,
+          "load_ms": 1030,
+          "ack_ms": 170,
+          "total_ms": 1270,
+          "rss_mib": 10.26,
+          "pss_mib": 10.24
+        },
+        {
+          "run": 2,
+          "spawn_ms": 80,
+          "load_ms": 1380,
+          "ack_ms": 100,
+          "total_ms": 1560,
+          "rss_mib": 9.45,
+          "pss_mib": 9.43
+        },
+        {
+          "run": 3,
+          "spawn_ms": 70,
+          "load_ms": 990,
+          "ack_ms": 120,
+          "total_ms": 1180,
+          "rss_mib": 10.14,
+          "pss_mib": 10.12
+        }
+      ],
+      "boot_ms": 6710,
+      "src_rss_mib": 115.39,
+      "ck_sync0_p50_ms": 3750,
+      "ck_sync0_mean_ms": 4630,
+      "ck_sync1_ms": 3730,
+      "rs_p50_ms": 1270,
+      "rs_mean_ms": 1336.67,
+      "rs_load_p50_ms": 1030,
+      "rs_pss_p50_mib": 10.12
+    }
+  },
+  "fanout_source": {
+    "vcpus": 1,
+    "mem_mib": 256,
+    "boot_ms": 5090,
+    "src_rss_kb": 101092,
+    "snap_ms": 1950,
+    "mem_kb": 262144
+  },
+  "fanout_scaling": [
+    {
+      "n": 1,
+      "vcpus": 1,
+      "mem_mib": 256,
+      "wall_ms": 2160,
+      "per_vm_ms": 2160.0,
+      "sum_rss_mib": 10.36,
+      "sum_pss_mib": 10.36,
+      "measured": true
+    },
+    {
+      "n": 2,
+      "vcpus": 1,
+      "mem_mib": 256,
+      "wall_ms": 1600,
+      "per_vm_ms": 800.0,
+      "sum_rss_mib": 19.66,
+      "sum_pss_mib": 10.86,
+      "measured": true
+    },
+    {
+      "n": 4,
+      "vcpus": 1,
+      "mem_mib": 256,
+      "wall_ms": 1980,
+      "per_vm_ms": 495.0,
+      "sum_rss_mib": 39.12,
+      "sum_pss_mib": 12.36,
+      "measured": true
+    },
+    {
+      "n": 8,
+      "vcpus": 1,
+      "mem_mib": 256,
+      "wall_ms": 4270,
+      "per_vm_ms": 533.75,
+      "sum_rss_mib": 82.66,
+      "sum_pss_mib": 16.29,
+      "measured": true
+    },
+    {
+      "n": 16,
+      "vcpus": 1,
+      "mem_mib": 256,
+      "wall_ms": 12530,
+      "per_vm_ms": 783.12,
+      "sum_rss_mib": 166.94,
+      "sum_pss_mib": 23.21,
+      "measured": true
+    },
+    {
+      "n": 64,
+      "vcpus": 1,
+      "mem_mib": 256,
+      "wall_ms": 50120,
+      "per_vm_ms": 783.12,
+      "sum_rss_mib": 667.76,
+      "sum_pss_mib": 92.84,
+      "measured": false,
+      "note": "Projected as 4x sequential N=16 concurrent batches (matching Paper Fig. 8a E2B methodology)"
+    }
+  ]
+}

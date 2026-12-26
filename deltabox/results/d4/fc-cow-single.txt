@@ -1,0 +1,30 @@
+=== FC-CoW RISC-V KVM Host Benchmark (6.12.123, riscv64, 4 CPUs) ===
+--- FC-CoW Single-VM Benchmark: vcpus=4 mem_mib=256 ---
+FC_BOOT mem_mib=256 boot_ms=6110 src_rss_kb=103804
+FC_CKPT mem_mib=256 run=1 sync=0 pause_ms=30 create_ms=1340 resume_ms=30 total_ms=1400 snap_kb=12 mem_kb=262144
+FC_CKPT mem_mib=256 run=2 sync=0 pause_ms=20 create_ms=970 resume_ms=20 total_ms=1010 snap_kb=12 mem_kb=262144
+FC_CKPT mem_mib=256 run=3 sync=0 pause_ms=30 create_ms=950 resume_ms=30 total_ms=1010 snap_kb=12 mem_kb=262144
+FC_CKPT mem_mib=256 run=4 sync=1 pause_ms=20 create_ms=970 resume_ms=30 total_ms=1020 snap_kb=12 mem_kb=262144
+FC_RESTORE mem_mib=256 run=1 spawn_ms=70 load_ms=920 ack_ms=180 total_ms=1170 rss_kb=10432 pss_kb=10413
+FC_RESTORE mem_mib=256 run=2 spawn_ms=70 load_ms=910 ack_ms=130 total_ms=1110 rss_kb=10564 pss_kb=10545
+FC_RESTORE mem_mib=256 run=3 spawn_ms=70 load_ms=1070 ack_ms=130 total_ms=1270 rss_kb=10560 pss_kb=10541
+--- FC-CoW Single-VM Benchmark: vcpus=4 mem_mib=512 ---
+FC_BOOT mem_mib=512 boot_ms=6640 src_rss_kb=108768
+FC_CKPT mem_mib=512 run=1 sync=0 pause_ms=20 create_ms=3360 resume_ms=30 total_ms=3410 snap_kb=12 mem_kb=524288
+FC_CKPT mem_mib=512 run=2 sync=0 pause_ms=30 create_ms=2160 resume_ms=30 total_ms=2220 snap_kb=12 mem_kb=524288
+FC_CKPT mem_mib=512 run=3 sync=0 pause_ms=20 create_ms=1870 resume_ms=30 total_ms=1920 snap_kb=12 mem_kb=524288
+FC_CKPT mem_mib=512 run=4 sync=1 pause_ms=20 create_ms=1860 resume_ms=30 total_ms=1910 snap_kb=12 mem_kb=524288
+FC_RESTORE mem_mib=512 run=1 spawn_ms=70 load_ms=900 ack_ms=200 total_ms=1170 rss_kb=10564 pss_kb=10545
+FC_RESTORE mem_mib=512 run=2 spawn_ms=70 load_ms=990 ack_ms=100 total_ms=1160 rss_kb=10060 pss_kb=10041
+FC_RESTORE mem_mib=512 run=3 spawn_ms=70 load_ms=900 ack_ms=130 total_ms=1100 rss_kb=10380 pss_kb=10361
+--- FC-CoW Single-VM Benchmark: vcpus=4 mem_mib=1024 ---
+FC_BOOT mem_mib=1024 boot_ms=6710 src_rss_kb=118156
+FC_CKPT mem_mib=1024 run=1 sync=0 pause_ms=20 create_ms=6360 resume_ms=30 total_ms=6410 snap_kb=12 mem_kb=1048576
+FC_CKPT mem_mib=1024 run=2 sync=0 pause_ms=30 create_ms=3690 resume_ms=30 total_ms=3750 snap_kb=12 mem_kb=1048576
+FC_CKPT mem_mib=1024 run=3 sync=0 pause_ms=30 create_ms=3680 resume_ms=20 total_ms=3730 snap_kb=12 mem_kb=1048576
+FC_CKPT mem_mib=1024 run=4 sync=1 pause_ms=20 create_ms=3680 resume_ms=30 total_ms=3730 snap_kb=12 mem_kb=1048576
+FC_RESTORE mem_mib=1024 run=1 spawn_ms=70 load_ms=1030 ack_ms=170 total_ms=1270 rss_kb=10504 pss_kb=10485
+FC_RESTORE mem_mib=1024 run=2 spawn_ms=80 load_ms=1380 ack_ms=100 total_ms=1560 rss_kb=9676 pss_kb=9657
+FC_RESTORE mem_mib=1024 run=3 spawn_ms=70 load_ms=990 ack_ms=120 total_ms=1180 rss_kb=10380 pss_kb=10361
+--- FC-CoW Multi-Instance Fan-Out Scaling (256 MiB, 4 vCPU per VM) ---
+FC_FANOUT n=1 mem_mib=256 wall_ms=2410 sum_rss_kb=10564 sum_pss_kb=10544

@@ -1,0 +1,140 @@
+{
+  "ok": true,
+  "mem_mib_per_child": 64,
+  "fanout_comparison": [
+    {
+      "n": 1,
+      "deltabox_pure_fork_ms": 22.69,
+      "deltabox_cow_sum_rss_mib": 73.65,
+      "deltabox_cow_sum_pss_mib": 37.03,
+      "deltabox_cow_sharing_pct": 98.98,
+      "deltabox_batched_fork_read_ms": 127.59,
+      "deltabox_batched_fork_write_ms": 52.69,
+      "deltabox_fanout_read_e2e_ms": 4075.32,
+      "deltabox_fanout_write_e2e_ms": 12693.08,
+      "fc_cow_wall_ms": 2160.0,
+      "fc_cow_measured": true,
+      "fc_cow_sum_rss_mib": 10.36,
+      "fc_cow_sum_pss_mib": 10.36,
+      "speedup_pure_fork_vs_fc": 95.2,
+      "speedup_batched_fork_vs_fc": 16.93
+    },
+    {
+      "n": 4,
+      "deltabox_pure_fork_ms": 116.48,
+      "deltabox_cow_sum_rss_mib": 294.64,
+      "deltabox_cow_sum_pss_mib": 60.2,
+      "deltabox_cow_sharing_pct": 99.43,
+      "deltabox_batched_fork_read_ms": 255.95,
+      "deltabox_batched_fork_write_ms": 320.55,
+      "deltabox_fanout_read_e2e_ms": 5110.45,
+      "deltabox_fanout_write_e2e_ms": 33173.06,
+      "fc_cow_wall_ms": 1980.0,
+      "fc_cow_measured": true,
+      "fc_cow_sum_rss_mib": 39.12,
+      "fc_cow_sum_pss_mib": 12.36,
+      "speedup_pure_fork_vs_fc": 17.0,
+      "speedup_batched_fork_vs_fc": 7.74
+    },
+    {
+      "n": 16,
+      "deltabox_pure_fork_ms": 546.96,
+      "deltabox_cow_sum_rss_mib": 1178.75,
+      "deltabox_cow_sum_pss_mib": 75.73,
+      "deltabox_cow_sharing_pct": 99.42,
+      "deltabox_batched_fork_read_ms": 1690.32,
+      "deltabox_batched_fork_write_ms": 4385.7,
+      "deltabox_fanout_read_e2e_ms": 19331.36,
+      "deltabox_fanout_write_e2e_ms": 137999.23,
+      "fc_cow_wall_ms": 12530.0,
+      "fc_cow_measured": true,
+      "fc_cow_sum_rss_mib": 166.94,
+      "fc_cow_sum_pss_mib": 23.21,
+      "speedup_pure_fork_vs_fc": 22.91,
+      "speedup_batched_fork_vs_fc": 7.41
+    },
+    {
+      "n": 64,
+      "deltabox_pure_fork_ms": 2688.58,
+      "deltabox_cow_sum_rss_mib": 4716.0,
+      "deltabox_cow_sum_pss_mib": 99.84,
+      "deltabox_cow_sharing_pct": 99.41,
+      "deltabox_batched_fork_read_ms": 175273.57,
+      "deltabox_batched_fork_write_ms": 218883.24,
+      "deltabox_fanout_read_e2e_ms": 243457.45,
+      "deltabox_fanout_write_e2e_ms": 576928.5,
+      "fc_cow_wall_ms": 50120.0,
+      "fc_cow_measured": false,
+      "fc_cow_sum_rss_mib": 667.76,
+      "fc_cow_sum_pss_mib": 92.84,
+      "speedup_pure_fork_vs_fc": 18.64,
+      "speedup_batched_fork_vs_fc": 0.29
+    }
+  ],
+  "eq1_qwen25_7b_analysis": {
+    "N=16": {
+      "DeltaBox-RV (pure CoW fork_n, QEMU TCG)": {
+        "t_sandbox_s": 0.547,
+        "u_sync_pct": 84.43,
+        "async_staleness_S": 2.07
+      },
+      "DeltaBox-RV (batched_fork fork_n, QEMU TCG)": {
+        "t_sandbox_s": 1.6903,
+        "u_sync_pct": 63.7,
+        "async_staleness_S": 3.07
+      },
+      "FC-CoW (RISC-V KVM multi-VM, QEMU TCG)": {
+        "t_sandbox_s": 12.53,
+        "u_sync_pct": 19.14,
+        "async_staleness_S": 12.55
+      },
+      "Paper x86-64 Native DeltaBox (ref)": {
+        "t_sandbox_s": 0.0913,
+        "u_sync_pct": 97.01,
+        "async_staleness_S": 1.67
+      },
+      "Paper x86-64 Native CubeSandbox (ref)": {
+        "t_sandbox_s": 0.7497,
+        "u_sync_pct": 79.82,
+        "async_staleness_S": 2.25
+      },
+      "Paper x86-64 Native E2B (ref)": {
+        "t_sandbox_s": 5.1873,
+        "u_sync_pct": 36.38,
+        "async_staleness_S": 6.13
+      }
+    },
+    "N=64": {
+      "DeltaBox-RV (pure CoW fork_n, QEMU TCG)": {
+        "t_sandbox_s": 2.6886,
+        "u_sync_pct": 74.36,
+        "async_staleness_S": 1.33
+      },
+      "DeltaBox-RV (batched_fork fork_n, QEMU TCG)": {
+        "t_sandbox_s": 175.2736,
+        "u_sync_pct": 4.26,
+        "async_staleness_S": 39.6
+      },
+      "FC-CoW (RISC-V KVM multi-VM, QEMU TCG)": {
+        "t_sandbox_s": 50.12,
+        "u_sync_pct": 13.46,
+        "async_staleness_S": 11.85
+      },
+      "Paper x86-64 Native DeltaBox (ref)": {
+        "t_sandbox_s": 0.3688,
+        "u_sync_pct": 95.48,
+        "async_staleness_S": 0.81
+      },
+      "Paper x86-64 Native CubeSandbox (ref)": {
+        "t_sandbox_s": 2.3274,
+        "u_sync_pct": 77.01,
+        "async_staleness_S": 1.25
+      },
+      "Paper x86-64 Native E2B (ref)": {
+        "t_sandbox_s": 19.4579,
+        "u_sync_pct": 28.61,
+        "async_staleness_S": 5.04
+      }
+    }
+  }
+}
