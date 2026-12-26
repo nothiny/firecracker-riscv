@@ -177,8 +177,8 @@ printf 'echo CORE_IDS=$(cat /sys/devices/system/cpu/cpu0/topology/core_id /sys/d
 printf 'grep "^processor" /proc/cpuinfo\n' >&3
 printf 'lsblk\n' >&3
 printf 'echo "===SMP4_PARALLEL==="\n' >&3
-# Spawn 4 parallel CPU + disk workers (explicitly pinned to CPU 0..3 via taskset if present, else parallel)
-printf 'for c in 0 1 2 3; do ( taskset -c $c sh -c "dd if=/dev/zero bs=4096 count=128 2>/dev/null | sha256sum > /tmp/w${c}.sha && echo WORKER_${c}_OK" || (dd if=/dev/zero bs=4096 count=128 2>/dev/null | sha256sum > /tmp/w${c}.sha && echo WORKER_${c}_OK) ) & done; wait\n' >&3
+# Fail if pinning fails or a worker hashes a short read.
+printf 'for c in 0 1 2 3; do taskset -c $c sh -c "dd if=/dev/zero bs=4096 count=128 2>/dev/null | sha256sum > /tmp/w${c}.sha && echo WORKER_${c}_OK" & done; wait\n' >&3
 printf 'cat /tmp/w0.sha /tmp/w1.sha /tmp/w2.sha /tmp/w3.sha\n' >&3
 printf 'grep "^cpu[0-3] " /proc/stat\n' >&3
 printf 'echo "===SMP4_NET==="\n' >&3
@@ -196,7 +196,16 @@ if ! wait_for_marker "$OUT4" "===SMP4_NET_READY===" 60; then
 fi
 
 echo "=== [Host -> smp4 Guest] ICMP ping 172.16.0.2 ==="
-if ! ping -c 3 -W 5 172.16.0.2; then echo "--- guest out on ping fail ---"; cat "$OUT4"; kill -9 "$FC_PID" 2>/dev/null || true; wait "$FC_PID" 2>/dev/null || true; exit 1; fi
+if ! ping -c 3 -W 5 172.16.0.2 > /tmp/host-ping.log; then
+  cat /tmp/host-ping.log
+  echo "--- guest out on ping fail ---"
+  cat "$OUT4"
+  kill -9 "$FC_PID" 2>/dev/null || true
+  wait "$FC_PID" 2>/dev/null || true
+  exit 1
+fi
+cat /tmp/host-ping.log
+grep -q "^3 packets transmitted, 3 packets received, 0% packet loss" /tmp/host-ping.log
 
 printf 'echo "===SMP4_INTERRUPTS==="\n' >&3
 printf 'cat /proc/interrupts\n' >&3
@@ -212,11 +221,11 @@ grep -q "^ARCH=riscv64" "$OUT4"
 grep -q "^NPROC=4" "$OUT4"
 grep -q "^ONLINE=0-3" "$OUT4"
 grep -q "^CORE_IDS=0 1 2 3" "$OUT4"
-grep -q "WORKER_0_OK" "$OUT4"
-grep -q "WORKER_1_OK" "$OUT4"
-grep -q "WORKER_2_OK" "$OUT4"
-grep -q "WORKER_3_OK" "$OUT4"
-grep -q "0% packet loss" "$OUT4"
+for c in 0 1 2 3; do
+  grep -q "^WORKER_${c}_OK" "$OUT4"
+done
+[ "$(grep -c '^07854d2fef297a06ba81685e660c332de36d5d18d546927d30daad6d7fda1541  -' "$OUT4")" -eq 4 ]
+grep -q "^3 packets transmitted, 3 packets received, 0% packet loss" "$OUT4"
 grep -q "Hello from RISC-V MicroVM!" "$OUT4"
 
 # Verify ALL 4 CPUs received riscv-timer interrupts AND IPI counts > 0

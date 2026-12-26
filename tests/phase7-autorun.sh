@@ -9,6 +9,28 @@ ip addr add 172.16.0.1/24 dev tap0
 ip link set tap0 up
 
 mkdir -p /work/snaps
+# Keep diagnostics with the disk images for FC_FAILURE_DIR on the development host.
+on_exit() {
+  status=$?
+  trap - EXIT
+  if [ "$status" -ne 0 ]; then
+    for file in /tmp/fc_*.log /tmp/guest_*.out; do
+      [ -f "$file" ] || continue
+      cp "$file" /work/snaps/ || true
+      tail -n 25 "$file"
+    done
+  fi
+  exit "$status"
+}
+trap on_exit EXIT
+
+check_io() {
+  if grep -iE 'I/O error|not a head!|EXT4-fs (error|warning)|Failed to parse available descriptor chain|Failed to flush block data|Kernel panic|rcu: .*stall|Oops \[#|Unable to handle kernel|BUG:|WARNING: CPU:' "$@"; then
+    echo "FAIL: Guest or VMM reported an I/O or kernel error"
+    exit 1
+  fi
+}
+
 cp /work/guest-rootfs.ext4 /work/snap-rootfs.ext4
 cp /work/guest-rootfs.ext4 /work/snap-smp4-rootfs.ext4
 
@@ -27,6 +49,10 @@ wait_sock() {
     sleep 1
     i=$((i + 1))
   done
+  if [ ! -S "$SOCK" ]; then
+    echo "FAIL: Timed out waiting for $SOCK"
+    exit 1
+  fi
 }
 
 wait_marker() {
@@ -55,6 +81,7 @@ wait_exit_ok() {
   LOG="$4"
   i=0
   while kill -0 "$PID" 2>/dev/null && [ "$i" -lt 30 ]; do
+    check_io "$OUT" "$LOG"
     sleep 1
     i=$((i + 1))
   done
@@ -66,8 +93,10 @@ wait_exit_ok() {
     wait "$PID" 2>/dev/null || true
     exit 1
   fi
-  wait "$PID"
-  RC=$?
+  RC=0
+  wait "$PID" || RC=$?
+  check_io "$OUT" "$LOG"
+  grep "Restoring block queue" "$LOG" || true
   echo "=== [$NAME] Firecracker exited with code $RC ==="
   [ "$RC" -eq 0 ]
 }
@@ -106,7 +135,7 @@ printf 'ip link set eth0 up && ip addr add 172.16.0.2/24 dev eth0\n' >&3
 printf 'ping -c 2 172.16.0.1\n' >&3
 printf 'echo "RISCV-SNAPSHOT-SECRET-2026" > /tmp/ram_secret.txt\n' >&3
 printf '(i=100; while true; do i=$((i+1)); echo "$i" > /tmp/counter.txt; sleep 1; done) &\n' >&3
-printf 'sleep 2 && cat /tmp/counter.txt && echo "SRC_""READY"\n' >&3
+printf 'sync && sleep 2 && cat /tmp/counter.txt && echo "SRC_""READY"\n' >&3
 
 if ! wait_marker "$OUT_SRC" "SRC_READY" "$SRC_PID" 45; then
   echo "FAIL [A1]: timed out waiting for SRC_READY"; cat "$OUT_SRC"; cat "$LOG_SRC"
@@ -128,6 +157,9 @@ fi
 ls -lh /work/snaps/vm1.snap /work/snaps/vm1.mem
 MEM_SHA_BEFORE=$(sha256sum /work/snaps/vm1.mem | awk '{print $1}')
 echo "vm1.mem sha256 BEFORE restore: $MEM_SHA_BEFORE"
+
+check_io "$OUT_SRC" "$LOG_SRC"
+grep -E "Paused block queue|saved queues" "$LOG_SRC" || true
 
 echo "=== [A3] Destroying source Firecracker process completely ==="
 exec 3>&-
@@ -184,7 +216,12 @@ if ! wait_marker "$OUT_R1" "R1_NET_READY" "$R1_PID" 45; then
 fi
 
 echo "=== [Host -> R1 Restored Guest] ICMP ping 172.16.0.2 ==="
-ping -c 2 -W 5 172.16.0.2
+if ! ping -c 2 -W 5 172.16.0.2 > /tmp/host-ping.log; then
+  cat /tmp/host-ping.log
+  exit 1
+fi
+cat /tmp/host-ping.log
+grep -q "^2 packets transmitted, 2 packets received, 0% packet loss" /tmp/host-ping.log
 
 printf 'cat /proc/interrupts\n' >&3
 printf '/hello\n' >&3
@@ -198,13 +235,14 @@ echo "--- [restore1] End ---"
 grep -q "^R1_SECRET=RISCV-SNAPSHOT-SECRET-2026" "$OUT_R1"
 grep -q "^R1_COW_WRITTEN=1048576" "$OUT_R1"
 grep -q "^R1_DISK=POST_RESTORE_DISK_OK" "$OUT_R1"
-grep -q "0% packet loss" "$OUT_R1"
+grep -q "^2 packets transmitted, 2 packets received, 0% packet loss" "$OUT_R1"
 grep -q "Hello from RISC-V MicroVM!" "$OUT_R1"
 R1_PAIR=$(grep "^R1_COUNTERS=" "$OUT_R1" | tail -n 1 | cut -d= -f2 | tr -d "\r")
 C1=$(echo "$R1_PAIR" | cut -d_ -f1)
 C2=$(echo "$R1_PAIR" | cut -d_ -f2)
 echo "R1 counter progression: C1=$C1 -> C2=$C2"
-[ "$C1" -ge 101 ] && [ "$C2" -gt "$C1" ]
+[ "$C1" -ge 101 ]
+[ "$C2" -gt "$C1" ]
 
 MEM_SHA_AFTER1=$(sha256sum /work/snaps/vm1.mem | awk '{print $1}')
 echo "vm1.mem sha256 AFTER R1 CoW write: $MEM_SHA_AFTER1"
@@ -256,7 +294,8 @@ R2_PAIR=$(grep "^R2_COUNTERS=" "$OUT_R2" | tail -n 1 | cut -d= -f2 | tr -d "\r")
 R2_C1=$(echo "$R2_PAIR" | cut -d_ -f1)
 R2_C2=$(echo "$R2_PAIR" | cut -d_ -f2)
 echo "R2 deferred-resume counter: C1=$R2_C1 -> C2=$R2_C2"
-[ "$R2_C1" -ge 101 ] && [ "$R2_C2" -gt "$R2_C1" ]
+[ "$R2_C1" -ge 101 ]
+[ "$R2_C2" -gt "$R2_C1" ]
 
 MEM_SHA_AFTER2=$(sha256sum /work/snaps/vm1.mem | awk '{print $1}')
 [ "$MEM_SHA_AFTER2" = "$MEM_SHA_BEFORE" ]
@@ -293,10 +332,18 @@ if ! wait_marker "$OUT_S4" "RISC-V MicroVM Guest booted" "$S4_PID" 45; then
 fi
 sleep 1
 
-printf 'echo "SMP4-RAM-STATE-OK" > /tmp/smp_ram.txt && echo "SMP4_""READY"\n' >&3
+# Commit a disk payload and hold a RAM reference before freezing the VM.
+cat <<'GUEST' >&3
+dd if=/dev/urandom of=/tmp/reference bs=4096 count=16 2>/dev/null && dd if=/tmp/reference of=/root/persist4 bs=4096 conv=fsync 2>/dev/null && sync && echo "SMP4-RAM-STATE-OK" > /tmp/smp_ram.txt && echo "SMP4_""READY"
+GUEST
 if ! wait_marker "$OUT_S4" "SMP4_READY" "$S4_PID" 30; then
   echo "FAIL [B1]: timed out waiting for SMP4_READY"; cat "$OUT_S4"; cat "$LOG_S4"
   exec 3>&-; kill -9 "$S4_PID" 2>/dev/null || true; wait "$S4_PID" 2>/dev/null || true; exit 1
+fi
+if [ -f /work/snapshot-io.sh ]; then
+  cat /work/snapshot-io.sh >&3
+  wait_marker "$OUT_S4" "WRITER_ACTIVE" "$S4_PID" 30
+  echo "SMP4 writer started before pause"
 fi
 
 echo "=== [B2] Pausing 4-vCPU VM & creating SMP snapshot ==="
@@ -305,6 +352,8 @@ HTTP=$(curl -sS -o /tmp/r -w '%{http_code}' --unix-socket "$SOCK_S4" -X PUT http
 echo "PUT /snapshot/create (SMP4) -> HTTP $HTTP $(cat /tmp/r)"
 [ "$HTTP" = "204" ]
 ls -lh /work/snaps/smp4.snap /work/snaps/smp4.mem
+check_io "$OUT_S4" "$LOG_S4"
+grep -E "Paused block queue|saved queues" "$LOG_S4" || true
 SMP_MEM_SHA=$(sha256sum /work/snaps/smp4.mem | awk '{print $1}')
 
 exec 3>&-
@@ -312,7 +361,9 @@ kill -9 "$S4_PID" 2>/dev/null || true
 wait "$S4_PID" 2>/dev/null || true
 rm -f "$SOCK_S4" "$FIFO_S4"
 
-# Restore 4-vCPU SMP VM in brand new Firecracker process
+# Keep the checkpoint disk immutable while the new VM writes to its copy.
+SMP_DISK_SHA=$(sha256sum /work/snap-smp4-rootfs.ext4 | awk '{print $1}')
+cp /work/snap-smp4-rootfs.ext4 /work/smp4-restore.ext4
 SOCK_S4R=/tmp/fc_s4r.socket
 LOG_S4R=/tmp/fc_s4r.log
 OUT_S4R=/tmp/guest_s4r.out
@@ -327,7 +378,7 @@ S4R_PID=$!
 exec 3>"$FIFO_S4R"
 wait_sock "$SOCK_S4R" "$S4R_PID" "$OUT_S4R" "$LOG_S4R"
 
-HTTP=$(curl -sS -o /tmp/r -w '%{http_code}' --unix-socket "$SOCK_S4R" -X PUT http://localhost/snapshot/load -H 'Content-Type: application/json' -d '{"snapshot_path":"/work/snaps/smp4.snap","mem_backend":{"backend_path":"/work/snaps/smp4.mem","backend_type":"File"},"resume_vm":true}')
+HTTP=$(curl -sS -o /tmp/r -w '%{http_code}' --unix-socket "$SOCK_S4R" -X PUT http://localhost/snapshot/load -H 'Content-Type: application/json' -d '{"snapshot_path":"/work/snaps/smp4.snap","mem_backend":{"backend_path":"/work/snaps/smp4.mem","backend_type":"File"},"resume_vm":true,"drive_overrides":[{"drive_id":"rootfs","path_on_host":"/work/smp4-restore.ext4"}]}')
 echo "PUT /snapshot/load (SMP4) -> HTTP $HTTP $(cat /tmp/r)"
 if [ "$HTTP" != "204" ]; then
   echo "--- S4R out ---"; cat "$OUT_S4R"
@@ -339,9 +390,18 @@ sleep 1
 printf '\n' >&3
 printf 'echo "SMP4_RESTORED_RAM=$(cat /tmp/smp_ram.txt)"\n' >&3
 printf 'echo "SMP4_RESTORED_NPROC=$(nproc)"\n' >&3
+if [ -f /work/snapshot-io.sh ]; then
+  cat <<'GUEST' >&3
+touch /tmp/stop-writer && wait "$writer" && echo 3 > /proc/sys/vm/drop_caches && cmp /tmp/reference /root/writer.bin && echo "WRITER_""VERIFIED"
+GUEST
+fi
 printf 'for c in 0 1 2 3; do (taskset -c $c echo "CPU_${c}_ALIVE") & done; wait\n' >&3
-printf 'cat /proc/interrupts\n' >&3
-printf 'sync && poweroff\n' >&3
+cat <<'GUEST' >&3
+cat /proc/interrupts
+sync && echo 3 > /proc/sys/vm/drop_caches && cmp /tmp/reference /root/persist4 && echo "DISK_BEFORE_""OK"
+dd if=/dev/urandom of=/tmp/newdata bs=4096 count=64 2>/dev/null && dd if=/tmp/newdata of=/root/persist4 bs=4096 conv=fsync 2>/dev/null && sync && echo 3 > /proc/sys/vm/drop_caches && cmp /tmp/newdata /root/persist4 && echo "DISK_AFTER_""OK"
+sync && echo "SMP4_SYNC_""DONE" && poweroff
+GUEST
 
 wait_exit_ok "smp4_restore" "$S4R_PID" "$OUT_S4R" "$LOG_S4R"
 echo "--- [smp4_restore] Guest Serial Output ---"
@@ -349,11 +409,19 @@ cat "$OUT_S4R"
 echo "--- [smp4_restore] End ---"
 
 grep -q "^SMP4_RESTORED_RAM=SMP4-RAM-STATE-OK" "$OUT_S4R"
+grep -q "^DISK_BEFORE_OK" "$OUT_S4R"
+grep -q "^DISK_AFTER_OK" "$OUT_S4R"
+grep -q "^SMP4_SYNC_DONE" "$OUT_S4R"
+if [ -f /work/snapshot-io.sh ]; then
+  grep -q "^WRITER_VERIFIED" "$OUT_S4R"
+fi
 grep -q "^SMP4_RESTORED_NPROC=4" "$OUT_S4R"
-grep -q "CPU_0_ALIVE" "$OUT_S4R"
-grep -q "CPU_1_ALIVE" "$OUT_S4R"
-grep -q "CPU_2_ALIVE" "$OUT_S4R"
-grep -q "CPU_3_ALIVE" "$OUT_S4R"
+grep -q "^CPU_0_ALIVE" "$OUT_S4R"
+grep -q "^CPU_1_ALIVE" "$OUT_S4R"
+grep -q "^CPU_2_ALIVE" "$OUT_S4R"
+grep -q "^CPU_3_ALIVE" "$OUT_S4R"
 [ "$(sha256sum /work/snaps/smp4.mem | awk '{print $1}')" = "$SMP_MEM_SHA" ]
+[ "$(sha256sum /work/snap-smp4-rootfs.ext4 | awk '{print $1}')" = "$SMP_DISK_SHA" ]
+echo "SMP4 snapshot RAM and original disk hashes unchanged"
 
 echo "=== PHASE 7 PASS: Full RISC-V MicroVM Snapshot & MAP_PRIVATE CoW Restore (1-vCPU + Deferred Resume + 4-vCPU SMP) Verified! ==="

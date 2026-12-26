@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Source this file: source ~/firecracker-riscv/env.sh
-export FC_RV_ROOT="${FC_RV_ROOT:-$HOME/firecracker-riscv}"
+# Source this file from the checkout: source env.sh
+export FC_RV_ROOT="${FC_RV_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)}"
 export FC_RV_PREFIX="$FC_RV_ROOT/tools/prefix"
 export FC_RV_PYVENV="$FC_RV_ROOT/tools/pyvenv"
 export FC_RV_MUSL_TC="$FC_RV_ROOT/tools/riscv64-musl"
@@ -28,7 +28,7 @@ fc_rv_enable_proxy() {
   export http_proxy="http://127.0.0.1:7897"
   export https_proxy="http://127.0.0.1:7897"
 }
-export export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-L native=$FC_RV_PREFIX/lib -C link-arg=-Wl,-rpath,$FC_RV_PREFIX/lib"
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-L native=$FC_RV_PREFIX/lib -C link-arg=-Wl,-rpath,$FC_RV_PREFIX/lib"
 if [ -d "$FC_RV_MUSL_TC/riscv64-buildroot-linux-musl/sysroot/usr/include" ]; then
   export BINDGEN_EXTRA_CLANG_ARGS_riscv64gc_unknown_linux_musl="--sysroot=$FC_RV_MUSL_TC/riscv64-buildroot-linux-musl/sysroot -isystem $FC_RV_MUSL_TC/riscv64-buildroot-linux-musl/sysroot/usr/include"
 fi

@@ -95,7 +95,11 @@ impl Uart16550 {
                 }
             }
             2 => {
-                let fifo_bits = if (self.fcr & 0x01) != 0 { IIR_FIFO_EN } else { 0 };
+                let fifo_bits = if (self.fcr & 0x01) != 0 {
+                    IIR_FIFO_EN
+                } else {
+                    0
+                };
                 let id = if (self.ier & IER_RDI) != 0 && !self.rx_fifo.is_empty() {
                     IIR_RDI
                 } else if (self.ier & IER_THRI) != 0 && self.thr_empty_irq {

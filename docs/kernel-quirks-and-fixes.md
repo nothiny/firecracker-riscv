@@ -66,3 +66,27 @@ Phase 6 启用 4 核 SMP（`vcpu_count=4`）后，Guest 能成功拉起全部 4 
 - **Rust `riscv64gc-unknown-linux-musl` 默认动态链接**：通过 `env.sh` 注入 `CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C target-feature=+crt-static"` 生成零动态库依赖的静态 ELF。
 - **`seccompiler` 依赖 `libseccomp 2.6.0`（`seccomp_export_bpf_mem`）与 `bindgen` 头文件**：在非 root 前缀 `tools/prefix` 中自编译 `gperf 3.1` + `libseccomp 2.6.0`，在 `seccompiler/build.rs` 注入链接路径，并通过 `BINDGEN_EXTRA_CLANG_ARGS_riscv64gc_unknown_linux_musl` 指向 Bootlin musl sysroot。
 - **`allnoconfig` 白名单 Guest 内核**：仅保留 6 组最小能力（RISC-V 核心/SMP/FPU/Sstc、AIA、NS16550A/SBI 串口、ELF/基础文件系统、Virtio-MMIO 磁盘/随机源、最小 IPv4 Virtio-net），将 `guest-Image` 从常规 `defconfig` 的 ~25 MiB 压缩至 **5.1 MiB**，Phase 2–8 全程一次编译、零返工复用。
+
+---
+
+## 问题 6：RISC-V 快照恢复时 ACPI 设备（VMGenID / VMClock）覆写 Guest 低端活动内存
+
+### 现象
+在四核持续写盘 + 快照暂停/恢复稳定性测试（`SNAPSHOT_IO=1 ./tests/soak.sh`）的第 3 轮中，Guest 在恢复后首次同步磁盘时发生内核异常（`handle_page_fault` / `__filemap_get_folio`）或 `virtio_blk` 描述符链错误（`id 0 is not a head! / DescriptorChainTooShort`）。提取出故障快照反复重放，旧版二进制 **15/15 全部复现崩溃**。
+
+### 根因分析
+1. 在 `arch/riscv64/layout.rs` 中，`SYSTEM_MEM_START = DRAM_MEM_START (0x8000_0000)`、`SYSTEM_MEM_SIZE = 2 MiB` 对应 Linux RISC-V `text_offset` 之前的区域；FDT 的 `/memory` 节点将整段 DRAM（含 `0x8000_0000..0x8020_0000`）作为**普通可分配物理内存**暴露给 Guest Linux。
+2. 然而 `DeviceManager::attach_vmgenid_device` / `attach_vmclock_device` 与 `ACPIDeviceManager::restore` 在 `riscv64` 上仍执行了 `activate_vmgenid` / `do_post_restore_vmgenid` 与 `activate_vmclock` / `do_post_restore_vmclock`，将 ACPI 设备的结构数据直接写入 `SYSTEM_MEM_START` 分配的 Guest 物理地址中。
+3. 当 Guest Linux 恰好把内核页缓存（folio）或 Virtio 队列环分配在这 2 MiB 低端内存时，快照恢复阶段对 ACPI 结构的重放写入便会直接踩坏活跃内核内存。
+
+### 修复与验证
+- 在 `device_manager/mod.rs` 与 `device_manager/persist.rs` 中，对 `riscv64` 保留元数据与 GSI 分配兼容，但**跳过 `VMGenID`/`VMClock` 的激活与恢复期内存写入**；
+- 在 `src/vmm/tests/integration_tests.rs` 新增集成测试 `test_snapshot_preserves_ram_below_kernel`（将内核下方整段 2 MiB 填满 `0xa5`，暂停快照并恢复后逐字节校验零修改）；
+- 用同一份故障现场重放 **15/15 全部通过**，并在持续写盘 8 轮稳定性测试（`SNAPSHOT_IO=1 SOAK_ROUNDS=8 ./tests/soak.sh`）中 **8/8 全通过（969s，0 故障）**。
+
+---
+
+## 问题 7：Virtio 块设备快照队列校验与 RISC-V 严格 seccomp 策略补齐
+
+1. **Virtio 块队列一致性校验**：在 `devices/virtio/block/virtio/{persist.rs,worker.rs}` 增加暂停前队列排空记录与恢复时 `used_ring` / `avail_ring` 索引一致性校验；损坏快照队列时 `PUT /snapshot/load` 立即返回 `HTTP 400` 拒绝恢复（已纳入 `tests/test-failures.sh` 的 `ring` 故障注入用例）。
+2. **RISC-V 默认严格 seccomp 策略**：补齐 `firecracker/resources/seccomp/riscv64gc-unknown-linux-musl.json`（覆盖 `vmm`、`api`、`vcpu`、`blk_worker` 四类线程，`default_action: "trap"` 拒绝未授权调用），在 `src/firecracker/build.rs` 强制校验非空规则且禁止静默回退 `unimplemented.json`；详见 [seccomp.md](seccomp.md)。

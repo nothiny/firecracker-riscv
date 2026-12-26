@@ -5,14 +5,15 @@ echo "=== Phase 2 Test: Booting RISC-V Linux Guest via Rust MiniVMM ==="
 rm -f /tmp/in.fifo /tmp/guest.log /tmp/minivmm.dtb
 mkfifo /tmp/in.fifo
 
-# Launch MiniVMM reading from FIFO and teeing stdout+stderr to /tmp/guest.log
+# Track the VMM itself so that wait reports its status.
+trap 'cat /tmp/guest.log' EXIT
 /work/minivmm \
   --kernel /work/guest-Image \
   --initrd /work/guest-initramfs.cpio.gz \
   --mem 128 \
   --cmdline "console=ttyS0 earlycon=sbi rdinit=/init" \
   --dump-dtb /tmp/minivmm.dtb \
-  < /tmp/in.fifo 2>&1 | tee /tmp/guest.log &
+  < /tmp/in.fifo > /tmp/guest.log 2>&1 &
 VMM_PID=$!
 
 # Keep FIFO write-end open on fd 3 so stdin doesn't hit premature EOF
@@ -65,6 +66,12 @@ if kill -0 "$VMM_PID" 2>/dev/null; then
   kill -9 "$VMM_PID" 2>/dev/null || true
   exit 1
 fi
+
+wait "$VMM_PID" || {
+  rc=$?
+  echo "FAIL: MiniVMM exited with code $rc"
+  exit "$rc"
+}
 
 echo "=== Verifying Guest Shell Output ==="
 grep -q "ARCH=riscv64" /tmp/guest.log

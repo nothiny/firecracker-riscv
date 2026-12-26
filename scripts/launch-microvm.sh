@@ -11,12 +11,27 @@ TAP_DEV="${5:-}"
 FC_BIN="${FC_BIN:-/work/firecracker}"
 SOCK="${SOCK:-/tmp/firecracker.socket}"
 
-rm -f "$SOCK"
-"$FC_BIN" --api-sock "$SOCK" &
+if [ -e "$SOCK" ]; then
+  echo "Socket path already in use: $SOCK" >&2
+  exit 1
+fi
+# BusyBox sh otherwise gives the background VMM /dev/null as stdin.
+exec 3<&0
+"$FC_BIN" --api-sock "$SOCK" <&3 3<&- &
 FC_PID=$!
+exec 3<&-
+cleanup() {
+  if kill -0 "$FC_PID" 2>/dev/null; then
+    kill "$FC_PID" 2>/dev/null || true
+    wait "$FC_PID" 2>/dev/null || true
+  fi
+  rm -f "$SOCK"
+}
+trap cleanup EXIT
 
 i=0
 while [ ! -S "$SOCK" ] && [ "$i" -lt 20 ]; do
+  kill -0 "$FC_PID" 2>/dev/null || { echo "Firecracker exited before startup" >&2; exit 1; }
   sleep 1
   i=$((i + 1))
 done

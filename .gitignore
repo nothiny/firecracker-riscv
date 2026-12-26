@@ -11,3 +11,7 @@ target/
 *.sock
 __pycache__/
 firecracker/
+/tests/bench-summary.json
+/tests/bench-inputs.sha256
+/tests/soak-*/
+/tests/failures.*/

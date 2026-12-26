@@ -68,16 +68,18 @@ pub const KVM_REG_RISCV_CORE: u64 = 0x02 << 24;
 pub const KVM_REG_RISCV_TIMER: u64 = 0x04 << 24;
 pub const KVM_REG_RISCV_ISA_EXT: u64 = 0x07 << 24;
 
-pub const REG_CONFIG_ISA: u64 = KVM_REG_RISCV | KVM_REG_SIZE_U64 | KVM_REG_RISCV_CONFIG | 0;
-pub const REG_CONFIG_ZICBOM_BLOCK_SIZE: u64 = KVM_REG_RISCV | KVM_REG_SIZE_U64 | KVM_REG_RISCV_CONFIG | 1;
-pub const REG_CONFIG_ZICBOZ_BLOCK_SIZE: u64 = KVM_REG_RISCV | KVM_REG_SIZE_U64 | KVM_REG_RISCV_CONFIG | 5;
+pub const REG_CONFIG_ISA: u64 = KVM_REG_RISCV | KVM_REG_SIZE_U64 | KVM_REG_RISCV_CONFIG;
+pub const REG_CONFIG_ZICBOM_BLOCK_SIZE: u64 =
+    KVM_REG_RISCV | KVM_REG_SIZE_U64 | KVM_REG_RISCV_CONFIG | 1;
+pub const REG_CONFIG_ZICBOZ_BLOCK_SIZE: u64 =
+    KVM_REG_RISCV | KVM_REG_SIZE_U64 | KVM_REG_RISCV_CONFIG | 5;
 pub const REG_CONFIG_SATP_MODE: u64 = KVM_REG_RISCV | KVM_REG_SIZE_U64 | KVM_REG_RISCV_CONFIG | 6;
 
-pub const REG_CORE_PC: u64 = KVM_REG_RISCV | KVM_REG_SIZE_U64 | KVM_REG_RISCV_CORE | 0;
+pub const REG_CORE_PC: u64 = KVM_REG_RISCV | KVM_REG_SIZE_U64 | KVM_REG_RISCV_CORE;
 pub const REG_CORE_A0: u64 = KVM_REG_RISCV | KVM_REG_SIZE_U64 | KVM_REG_RISCV_CORE | 10;
 pub const REG_CORE_A1: u64 = KVM_REG_RISCV | KVM_REG_SIZE_U64 | KVM_REG_RISCV_CORE | 11;
 
-pub const REG_TIMER_FREQ: u64 = KVM_REG_RISCV | KVM_REG_SIZE_U64 | KVM_REG_RISCV_TIMER | 0;
+pub const REG_TIMER_FREQ: u64 = KVM_REG_RISCV | KVM_REG_SIZE_U64 | KVM_REG_RISCV_TIMER;
 
 pub const fn reg_isa_ext_single(ext_id: u64) -> u64 {
     KVM_REG_RISCV | KVM_REG_SIZE_U64 | KVM_REG_RISCV_ISA_EXT | ext_id
@@ -116,7 +118,6 @@ const KVM_DEV_RISCV_AIA_GRP_CONFIG: u32 = 0;
 const KVM_DEV_RISCV_AIA_CONFIG_MODE: u64 = 0;
 const KVM_DEV_RISCV_AIA_CONFIG_IDS: u64 = 1;
 const KVM_DEV_RISCV_AIA_CONFIG_SRCS: u64 = 2;
-const KVM_DEV_RISCV_AIA_MODE_AUTO: u64 = 2;
 const KVM_DEV_RISCV_AIA_GRP_ADDR: u32 = 1;
 const KVM_DEV_RISCV_AIA_ADDR_APLIC: u64 = 0;
 const KVM_DEV_RISCV_AIA_ADDR_IMSIC_BASE: u64 = 1;
@@ -227,10 +228,18 @@ pub struct Kvm {
 impl Kvm {
     pub fn open() -> io::Result<Self> {
         let path = CString::new("/dev/kvm").unwrap();
-        let fd = check_ioctl(unsafe { open(path.as_ptr(), O_RDWR | O_CLOEXEC) }, "open(/dev/kvm)")?;
-        let api = check_ioctl(unsafe { ioctl(fd, KVM_GET_API_VERSION, 0) }, "KVM_GET_API_VERSION")?;
+        let fd = check_ioctl(
+            unsafe { open(path.as_ptr(), O_RDWR | O_CLOEXEC) },
+            "open(/dev/kvm)",
+        )?;
+        let api = check_ioctl(
+            unsafe { ioctl(fd, KVM_GET_API_VERSION, 0) },
+            "KVM_GET_API_VERSION",
+        )?;
         if api != 12 {
-            return Err(io::Error::new(io::ErrorKind::Other, format!("Unsupported KVM API version {api}")));
+            return Err(io::Error::other(format!(
+                "Unsupported KVM API version {api}"
+            )));
         }
         let mmap_size = check_ioctl(
             unsafe { ioctl(fd, KVM_GET_VCPU_MMAP_SIZE, 0) },
@@ -267,7 +276,13 @@ unsafe impl Send for Vm {}
 unsafe impl Sync for Vm {}
 
 impl Vm {
-    pub fn set_user_memory_region(&self, slot: u32, gpa: u64, size: u64, hva: u64) -> io::Result<()> {
+    pub fn set_user_memory_region(
+        &self,
+        slot: u32,
+        gpa: u64,
+        size: u64,
+        hva: u64,
+    ) -> io::Result<()> {
         let region = KvmUserspaceMemoryRegion {
             slot,
             flags: 0,
@@ -283,7 +298,10 @@ impl Vm {
     }
 
     pub fn create_vcpu(&self, id: u32) -> io::Result<Vcpu> {
-        let vcpu_fd = check_ioctl(unsafe { ioctl(self.fd, KVM_CREATE_VCPU, id as c_ulong) }, "KVM_CREATE_VCPU")?;
+        let vcpu_fd = check_ioctl(
+            unsafe { ioctl(self.fd, KVM_CREATE_VCPU, id as c_ulong) },
+            "KVM_CREATE_VCPU",
+        )?;
         let run_ptr = unsafe {
             mmap(
                 ptr::null_mut(),
@@ -319,13 +337,30 @@ impl Vm {
             fd: 0,
             flags: 0,
         };
-        check_ioctl(unsafe { ioctl(self.fd, KVM_CREATE_DEVICE, &mut dev) }, "KVM_CREATE_DEVICE(AIA)")?;
-        let aia = AiaDevice { fd: dev.fd as c_int };
+        check_ioctl(
+            unsafe { ioctl(self.fd, KVM_CREATE_DEVICE, &mut dev) },
+            "KVM_CREATE_DEVICE(AIA)",
+        )?;
+        let aia = AiaDevice {
+            fd: dev.fd as c_int,
+        };
 
-        aia.set_attr(KVM_DEV_RISCV_AIA_GRP_CONFIG, KVM_DEV_RISCV_AIA_CONFIG_MODE, KVM_DEV_RISCV_AIA_MODE_AUTO)?;
-        aia.set_attr(KVM_DEV_RISCV_AIA_GRP_CONFIG, KVM_DEV_RISCV_AIA_CONFIG_IDS, num_ids)?;
-        aia.set_attr(KVM_DEV_RISCV_AIA_GRP_CONFIG, KVM_DEV_RISCV_AIA_CONFIG_SRCS, num_srcs)?;
-        aia.set_attr(KVM_DEV_RISCV_AIA_GRP_ADDR, KVM_DEV_RISCV_AIA_ADDR_APLIC, aplic_addr)?;
+        // Linux KVM defaults to AUTO with guest IMSIC files and EMUL without them.
+        aia.set_attr(
+            KVM_DEV_RISCV_AIA_GRP_CONFIG,
+            KVM_DEV_RISCV_AIA_CONFIG_IDS,
+            num_ids,
+        )?;
+        aia.set_attr(
+            KVM_DEV_RISCV_AIA_GRP_CONFIG,
+            KVM_DEV_RISCV_AIA_CONFIG_SRCS,
+            num_srcs,
+        )?;
+        aia.set_attr(
+            KVM_DEV_RISCV_AIA_GRP_ADDR,
+            KVM_DEV_RISCV_AIA_ADDR_APLIC,
+            aplic_addr,
+        )?;
         for cpu in 0..num_vcpus {
             let imsic_addr = imsic_base_addr + (cpu as u64) * 0x1000;
             aia.set_attr(
@@ -343,7 +378,10 @@ impl Vm {
             irq,
             level: if level { 1 } else { 0 },
         };
-        check_ioctl(unsafe { ioctl(self.fd, KVM_IRQ_LINE, &irql) }, "KVM_IRQ_LINE")?;
+        check_ioctl(
+            unsafe { ioctl(self.fd, KVM_IRQ_LINE, &irql) },
+            "KVM_IRQ_LINE",
+        )?;
         Ok(())
     }
 }
@@ -366,7 +404,10 @@ impl AiaDevice {
             attr,
             addr: (&val as *const u64) as u64,
         };
-        check_ioctl(unsafe { ioctl(self.fd, KVM_SET_DEVICE_ATTR, &da) }, "KVM_SET_DEVICE_ATTR")?;
+        check_ioctl(
+            unsafe { ioctl(self.fd, KVM_SET_DEVICE_ATTR, &da) },
+            "KVM_SET_DEVICE_ATTR",
+        )?;
         Ok(())
     }
 
@@ -378,7 +419,10 @@ impl AiaDevice {
             attr: KVM_DEV_RISCV_AIA_CONFIG_MODE,
             addr: (&mut val as *mut u64) as u64,
         };
-        check_ioctl(unsafe { ioctl(self.fd, KVM_GET_DEVICE_ATTR, &da) }, "KVM_GET_DEVICE_ATTR")?;
+        check_ioctl(
+            unsafe { ioctl(self.fd, KVM_GET_DEVICE_ATTR, &da) },
+            "KVM_GET_DEVICE_ATTR",
+        )?;
         Ok(val)
     }
 }
@@ -390,10 +434,23 @@ impl Drop for AiaDevice {
 }
 
 pub enum VcpuExit {
-    MmioRead { addr: u64, len: usize },
-    MmioWrite { addr: u64, data: [u8; 8], len: usize },
-    SystemEvent { ty: u32 },
-    RiscvSbi { ext_id: u64, func_id: u64, args: [u64; 6] },
+    MmioRead {
+        addr: u64,
+        len: usize,
+    },
+    MmioWrite {
+        addr: u64,
+        data: [u8; 8],
+        len: usize,
+    },
+    SystemEvent {
+        ty: u32,
+    },
+    RiscvSbi {
+        ext_id: u64,
+        func_id: u64,
+        args: [u64; 6],
+    },
     Intr,
     Unknown(u32),
 }
@@ -415,7 +472,10 @@ impl Vcpu {
             id,
             addr: (&mut val as *mut u64) as u64,
         };
-        check_ioctl(unsafe { ioctl(self.fd, KVM_GET_ONE_REG, &reg) }, "KVM_GET_ONE_REG")?;
+        check_ioctl(
+            unsafe { ioctl(self.fd, KVM_GET_ONE_REG, &reg) },
+            "KVM_GET_ONE_REG",
+        )?;
         Ok(val)
     }
 
@@ -424,7 +484,10 @@ impl Vcpu {
             id,
             addr: (&val as *const u64) as u64,
         };
-        check_ioctl(unsafe { ioctl(self.fd, KVM_SET_ONE_REG, &reg) }, "KVM_SET_ONE_REG")?;
+        check_ioctl(
+            unsafe { ioctl(self.fd, KVM_SET_ONE_REG, &reg) },
+            "KVM_SET_ONE_REG",
+        )?;
         Ok(())
     }
 
@@ -491,14 +554,7 @@ impl Vcpu {
         let isa_bits = self.get_one_reg(REG_CONFIG_ISA)?;
         let mut base = String::from("rv64");
         let mut exts = Vec::new();
-        for (bit, ch) in [
-            (8, 'i'),
-            (12, 'm'),
-            (0, 'a'),
-            (5, 'f'),
-            (3, 'd'),
-            (2, 'c'),
-        ] {
+        for (bit, ch) in [(8, 'i'), (12, 'm'), (0, 'a'), (5, 'f'), (3, 'd'), (2, 'c')] {
             if (isa_bits & (1u64 << bit)) != 0 {
                 base.push(ch);
                 exts.push(ch.to_string());

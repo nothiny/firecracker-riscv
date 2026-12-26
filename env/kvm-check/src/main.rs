@@ -88,11 +88,11 @@ const KVM_REG_RISCV_CONFIG: u64 = 0x01 << 24;
 const KVM_REG_RISCV_CORE: u64 = 0x02 << 24;
 const KVM_REG_RISCV_TIMER: u64 = 0x04 << 24;
 
-const REG_CONFIG_ISA: u64 = KVM_REG_RISCV | KVM_REG_SIZE_U64 | KVM_REG_RISCV_CONFIG | 0;
-const REG_CORE_PC: u64 = KVM_REG_RISCV | KVM_REG_SIZE_U64 | KVM_REG_RISCV_CORE | 0;
+const REG_CONFIG_ISA: u64 = KVM_REG_RISCV | KVM_REG_SIZE_U64 | KVM_REG_RISCV_CONFIG;
+const REG_CORE_PC: u64 = KVM_REG_RISCV | KVM_REG_SIZE_U64 | KVM_REG_RISCV_CORE;
 const REG_CORE_A0: u64 = KVM_REG_RISCV | KVM_REG_SIZE_U64 | KVM_REG_RISCV_CORE | 10;
 const REG_CORE_MODE: u64 = KVM_REG_RISCV | KVM_REG_SIZE_U64 | KVM_REG_RISCV_CORE | 32;
-const REG_TIMER_FREQ: u64 = KVM_REG_RISCV | KVM_REG_SIZE_U64 | KVM_REG_RISCV_TIMER | 0;
+const REG_TIMER_FREQ: u64 = KVM_REG_RISCV | KVM_REG_SIZE_U64 | KVM_REG_RISCV_TIMER;
 
 // RISC-V AIA device (linux/kvm.h & arch/riscv/include/uapi/asm/kvm.h)
 const KVM_DEV_TYPE_RISCV_AIA: u32 = 11;
@@ -100,7 +100,6 @@ const KVM_DEV_RISCV_AIA_GRP_CONFIG: u32 = 0;
 const KVM_DEV_RISCV_AIA_CONFIG_MODE: u64 = 0;
 const KVM_DEV_RISCV_AIA_CONFIG_IDS: u64 = 1;
 const KVM_DEV_RISCV_AIA_CONFIG_SRCS: u64 = 2;
-const KVM_DEV_RISCV_AIA_MODE_AUTO: u64 = 2;
 const KVM_DEV_RISCV_AIA_GRP_ADDR: u32 = 1;
 const KVM_DEV_RISCV_AIA_ADDR_APLIC: u64 = 0;
 const KVM_DEV_RISCV_AIA_ADDR_IMSIC_0: u64 = 1;
@@ -214,7 +213,10 @@ fn set_dev_attr(dev_fd: c_int, group: u32, attr: u64, val: &u64) {
         addr: (val as *const u64) as u64,
     };
     unsafe {
-        check_ret(ioctl(dev_fd, KVM_SET_DEVICE_ATTR, &da), "KVM_SET_DEVICE_ATTR");
+        check_ret(
+            ioctl(dev_fd, KVM_SET_DEVICE_ATTR, &da),
+            "KVM_SET_DEVICE_ATTR",
+        );
     }
 }
 
@@ -227,7 +229,10 @@ fn get_dev_attr(dev_fd: c_int, group: u32, attr: u64) -> u64 {
         addr: (&mut val as *mut u64) as u64,
     };
     unsafe {
-        check_ret(ioctl(dev_fd, KVM_GET_DEVICE_ATTR, &da), "KVM_GET_DEVICE_ATTR");
+        check_ret(
+            ioctl(dev_fd, KVM_GET_DEVICE_ATTR, &da),
+            "KVM_GET_DEVICE_ATTR",
+        );
     }
     val
 }
@@ -265,7 +270,7 @@ fn build_guest_program(msg: &[u8]) -> Vec<u32> {
     code.push((1u32 << 20) | (29 << 15) | (1 << 12) | (29 << 7) | 0x13); // slli t4, t4, 1
     code.push((0x1u32 << 12) | (30 << 7) | 0x37); // lui t5, 1
     code.push((30 << 20) | (29 << 15) | (29 << 7) | 0x33); // add t4, t4, t5
-    // sd a0, 0(t4)  (rs2=10, rs1=29, funct3=3, op=0x23)
+                                                           // sd a0, 0(t4)  (rs2=10, rs1=29, funct3=3, op=0x23)
     code.push((10 << 20) | (29 << 15) | (3 << 12) | 0x23);
 
     // SBI SRST Shutdown: a7 (x17) = 0x5352_5354, a6 (x16) = 0, a0 (x10) = 0, a1 (x11) = 0
@@ -275,7 +280,7 @@ fn build_guest_program(msg: &[u8]) -> Vec<u32> {
     code.push((16 << 7) | 0x13); // addi a6, zero, 0
     code.push((10 << 7) | 0x13); // addi a0, zero, 0 (SHUTDOWN)
     code.push((11 << 7) | 0x13); // addi a1, zero, 0 (NO_REASON)
-    code.push(0x0000_0073);      // ecall
+    code.push(0x0000_0073); // ecall
 
     code
 }
@@ -284,9 +289,15 @@ fn main() {
     println!("=== Phase 1: RISC-V KVM Environment & First vCPU Check ===");
 
     let kvm_path = CString::new("/dev/kvm").unwrap();
-    let kvm_fd = unsafe { check_ret(open(kvm_path.as_ptr(), O_RDWR | O_CLOEXEC), "open(/dev/kvm)") };
+    let kvm_fd = unsafe {
+        check_ret(
+            open(kvm_path.as_ptr(), O_RDWR | O_CLOEXEC),
+            "open(/dev/kvm)",
+        )
+    };
 
-    let api_ver = unsafe { check_ret(ioctl(kvm_fd, KVM_GET_API_VERSION, 0), "KVM_GET_API_VERSION") };
+    let api_ver =
+        unsafe { check_ret(ioctl(kvm_fd, KVM_GET_API_VERSION, 0), "KVM_GET_API_VERSION") };
     println!("[1/5] KVM API version: {api_ver}");
     assert_eq!(api_ver, 12, "Expected KVM API version 12");
 
@@ -354,7 +365,9 @@ fn main() {
     let isa = get_one_reg(vcpu_fd, REG_CONFIG_ISA);
     let freq = get_one_reg(vcpu_fd, REG_TIMER_FREQ);
     let mode = get_one_reg(vcpu_fd, REG_CORE_MODE);
-    println!("[3/5] Created vCPU 0 (fd={vcpu_fd}): ISA={isa:#x}, timer_freq={freq} Hz, priv_mode={mode}");
+    println!(
+        "[3/5] Created vCPU 0 (fd={vcpu_fd}): ISA={isa:#x}, timer_freq={freq} Hz, priv_mode={mode}"
+    );
 
     // Create & initialize RISC-V AIA in-kernel interrupt controller (APLIC + IMSIC)
     let mut aia_dev = KvmCreateDevice {
@@ -363,17 +376,49 @@ fn main() {
         flags: 0,
     };
     unsafe {
-        check_ret(ioctl(vm_fd, KVM_CREATE_DEVICE, &mut aia_dev), "KVM_CREATE_DEVICE(RISCV_AIA)");
+        check_ret(
+            ioctl(vm_fd, KVM_CREATE_DEVICE, &mut aia_dev),
+            "KVM_CREATE_DEVICE(RISCV_AIA)",
+        );
     }
     let aia_fd = aia_dev.fd as c_int;
-    set_dev_attr(aia_fd, KVM_DEV_RISCV_AIA_GRP_CONFIG, KVM_DEV_RISCV_AIA_CONFIG_MODE, &KVM_DEV_RISCV_AIA_MODE_AUTO);
-    set_dev_attr(aia_fd, KVM_DEV_RISCV_AIA_GRP_CONFIG, KVM_DEV_RISCV_AIA_CONFIG_IDS, &63);
-    set_dev_attr(aia_fd, KVM_DEV_RISCV_AIA_GRP_CONFIG, KVM_DEV_RISCV_AIA_CONFIG_SRCS, &32);
-    set_dev_attr(aia_fd, KVM_DEV_RISCV_AIA_GRP_ADDR, KVM_DEV_RISCV_AIA_ADDR_APLIC, &0x0c00_0000);
-    set_dev_attr(aia_fd, KVM_DEV_RISCV_AIA_GRP_ADDR, KVM_DEV_RISCV_AIA_ADDR_IMSIC_0, &0x2800_0000);
-    let aia_mode = get_dev_attr(aia_fd, KVM_DEV_RISCV_AIA_GRP_CONFIG, KVM_DEV_RISCV_AIA_CONFIG_MODE);
+    // Linux KVM defaults to AUTO with guest IMSIC files and EMUL without them.
+    set_dev_attr(
+        aia_fd,
+        KVM_DEV_RISCV_AIA_GRP_CONFIG,
+        KVM_DEV_RISCV_AIA_CONFIG_IDS,
+        &63,
+    );
+    set_dev_attr(
+        aia_fd,
+        KVM_DEV_RISCV_AIA_GRP_CONFIG,
+        KVM_DEV_RISCV_AIA_CONFIG_SRCS,
+        &32,
+    );
+    set_dev_attr(
+        aia_fd,
+        KVM_DEV_RISCV_AIA_GRP_ADDR,
+        KVM_DEV_RISCV_AIA_ADDR_APLIC,
+        &0x0c00_0000,
+    );
+    set_dev_attr(
+        aia_fd,
+        KVM_DEV_RISCV_AIA_GRP_ADDR,
+        KVM_DEV_RISCV_AIA_ADDR_IMSIC_0,
+        &0x2800_0000,
+    );
+    let aia_mode = get_dev_attr(
+        aia_fd,
+        KVM_DEV_RISCV_AIA_GRP_CONFIG,
+        KVM_DEV_RISCV_AIA_CONFIG_MODE,
+    );
     let init_dummy: u64 = 0;
-    set_dev_attr(aia_fd, KVM_DEV_RISCV_AIA_GRP_CTRL, KVM_DEV_RISCV_AIA_CTRL_INIT, &init_dummy);
+    set_dev_attr(
+        aia_fd,
+        KVM_DEV_RISCV_AIA_GRP_CTRL,
+        KVM_DEV_RISCV_AIA_CTRL_INIT,
+        &init_dummy,
+    );
     let mode_str = match aia_mode {
         0 => "EMUL",
         1 => "HWACCEL",
@@ -383,9 +428,21 @@ fn main() {
     println!("[4/5] Initialized KVM RISC-V AIA irqchip (fd={aia_fd}, mode={mode_str}({aia_mode}), APLIC=0x0c000000, IMSIC0=0x28000000)");
 
     // Map kvm_run struct
-    let mmap_size = unsafe { check_ret(ioctl(kvm_fd, KVM_GET_VCPU_MMAP_SIZE, 0), "KVM_GET_VCPU_MMAP_SIZE") } as usize;
+    let mmap_size = unsafe {
+        check_ret(
+            ioctl(kvm_fd, KVM_GET_VCPU_MMAP_SIZE, 0),
+            "KVM_GET_VCPU_MMAP_SIZE",
+        )
+    } as usize;
     let run_ptr = unsafe {
-        mmap(ptr::null_mut(), mmap_size, PROT_READ | PROT_WRITE, MAP_SHARED, vcpu_fd, 0)
+        mmap(
+            ptr::null_mut(),
+            mmap_size,
+            PROT_READ | PROT_WRITE,
+            MAP_SHARED,
+            vcpu_fd,
+            0,
+        )
     };
     assert_ne!(run_ptr, MAP_FAILED, "mmap kvm_run failed");
     let kvm_run = run_ptr as *mut KvmRun;
@@ -410,7 +467,10 @@ fn main() {
                 if mmio.is_write != 0 && mmio.phys_addr == 0x1000_0000 && mmio.len == 1 {
                     mmio_out.push(mmio.data[0]);
                 } else {
-                    panic!("Unexpected MMIO: addr={:#x} len={} is_write={}", mmio.phys_addr, mmio.len, mmio.is_write);
+                    panic!(
+                        "Unexpected MMIO: addr={:#x} len={} is_write={}",
+                        mmio.phys_addr, mmio.len, mmio.is_write
+                    );
                 }
             }
             KVM_EXIT_SYSTEM_EVENT => {
@@ -431,7 +491,8 @@ fn main() {
         assert!(exit_count < 1024, "Too many vCPU exits without shutdown");
     }
 
-    let result_word = unsafe { ptr::read_volatile((mem_ptr as *const u8).add(0x1000) as *const u64) };
+    let result_word =
+        unsafe { ptr::read_volatile((mem_ptr as *const u8).add(0x1000) as *const u64) };
     let final_pc = get_one_reg(vcpu_fd, REG_CORE_PC);
     let final_a0 = get_one_reg(vcpu_fd, REG_CORE_A0);
     let captured = String::from_utf8_lossy(&mmio_out);
@@ -441,7 +502,11 @@ fn main() {
     println!("[5/5] Final vCPU state  : PC={final_pc:#x}, a0={final_a0:#x}");
 
     assert!(shutdown_ok);
-    assert_eq!(mmio_out.as_slice(), expected_msg, "Guest MMIO output mismatch");
+    assert_eq!(
+        mmio_out.as_slice(),
+        expected_msg,
+        "Guest MMIO output mismatch"
+    );
     assert_eq!(result_word, 0x68ac, "Guest computation result mismatch");
 
     unsafe {
@@ -454,4 +519,22 @@ fn main() {
     }
 
     println!("=== PHASE 1 PASS: RISC-V KVM + AIA + vCPU Execution Verified! ===");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::mem::offset_of;
+
+    #[test]
+    fn kvm_run_offsets_match_linux_uapi() {
+        // We map only the prefix of struct kvm_run, through its exit union.
+        assert_eq!(offset_of!(KvmRun, exit_reason), 8);
+        assert_eq!(offset_of!(KvmRun, exit), 32);
+        assert_eq!(offset_of!(KvmRunMmio, data), 8);
+        assert_eq!(offset_of!(KvmRunMmio, len), 16);
+        assert_eq!(offset_of!(KvmRunMmio, is_write), 20);
+        assert_eq!(size_of::<KvmDeviceAttr>(), 24);
+        assert_eq!(size_of::<KvmUserspaceMemoryRegion>(), 32);
+    }
 }

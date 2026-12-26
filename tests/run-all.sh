@@ -3,12 +3,16 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-source "$ROOT/env.sh"
+source "$ROOT/tests/common.sh"
+if [[ "${FC_USE_PREBUILT:-0}" != 1 ]]; then
+  for crate in env/kvm-check minivmm firecracker; do test_binary "$crate"; done
+  export FC_USE_PREBUILT=1
+fi
 
 PHASES=(
   "Phase 1:RISC-V KVM & AIA vCPU check:$ROOT/tests/test-phase1.sh"
   "Phase 2:Rust MiniVMM boots RISC-V Linux:$ROOT/tests/test-phase2.sh"
-  "Phase 3:Firecracker riscv64 API & seccomp:$ROOT/tests/test-phase3.sh"
+  "Phase 3:Firecracker riscv64 REST API and seccomp:$ROOT/tests/test-phase3.sh"
   "Phase 4:Firecracker Guest boot & dual-VM:$ROOT/tests/test-phase4.sh"
   "Phase 5:Virtio-blk & Virtio-net (ICMP/TCP):$ROOT/tests/test-phase5.sh"
   "Phase 6:Multi-core SMP (4-vCPU & 3-vCPU):$ROOT/tests/test-phase6.sh"

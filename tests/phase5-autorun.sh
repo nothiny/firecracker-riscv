@@ -216,7 +216,7 @@ printf 'echo "GUEST_DL_SHA=$(sha256sum /tmp/dl.bin | awk '\''{print $1}'\'')"\n'
 printf 'nc -w 2 172.16.0.1 8081 < /root/persist.bin\n' >&3
 printf 'echo "===GUEST_NET_READY==="\n' >&3
 
-if ! wait_for_marker "$OUT1" "===GUEST_NET_READY===" 45; then
+if ! wait_for_marker "$OUT1" "^===GUEST_NET_READY===" 45; then
   echo "FAIL [vm1]: Timed out waiting for ===GUEST_NET_READY==="
   cat "$OUT1"
   echo "--- vmm log ---"; cat /tmp/fc_vm1.log
@@ -226,7 +226,12 @@ if ! wait_for_marker "$OUT1" "===GUEST_NET_READY===" 45; then
 fi
 
 echo "=== [Host -> Guest] Testing ICMP ping 172.16.0.2 ==="
-ping -c 3 -W 5 172.16.0.2
+if ! ping -c 3 -W 5 172.16.0.2 > /tmp/host-ping.log; then
+  cat /tmp/host-ping.log
+  exit 1
+fi
+cat /tmp/host-ping.log
+grep -q "^3 packets transmitted, 3 packets received, 0% packet loss" /tmp/host-ping.log
 
 # Wait for TCP upload receiver to finish writing /tmp/from_guest.bin
 wait "$NC_PID" 2>/dev/null || true
@@ -253,7 +258,7 @@ echo "Hashes [vm1]: PERSIST=$PERSIST_SHA VDB=$VDB_SHA DL=$GUEST_DL_SHA (expect $
 [ "$GUEST_DL_SHA" = "$HOST_DL_SHA" ]
 [ "$HOST_UL_SHA" = "$PERSIST_SHA" ]
 [ "$HOST_UL_SIZE" -eq 524288 ]
-grep -q "0% packet loss" "$OUT1"
+grep -q "^3 packets transmitted, 3 packets received, 0% packet loss" "$OUT1"
 grep -q "06:00:ac:10:00:02" "$OUT1"
 grep -q "vda" "$OUT1"
 grep -q "vdb" "$OUT1"

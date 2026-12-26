@@ -54,7 +54,6 @@ CC="$CROSS_CC" LDFLAGS="-static" CFLAGS="-O2" \
 
 make -j"$JOBS" LDFLAGS="-all-static" >/dev/null
 make install >/dev/null
-rm -rf "$SRC"
 
 file "$OUT/bin/curl"
 ls -lh "$OUT/bin/curl"

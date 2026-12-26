@@ -89,7 +89,12 @@ $CFG --enable DEBUG_INFO_NONE
 make -C "$SRC" O="$BUILD" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" olddefconfig
 
 echo "=== Verifying KVM & AIA config ==="
-grep -E "^CONFIG_(KVM|RISCV_APLIC|RISCV_IMSIC|TUN|SECCOMP)=" "$BUILD/.config"
+for sym in KVM RISCV_APLIC RISCV_APLIC_MSI RISCV_IMSIC TUN SECCOMP SECCOMP_FILTER VIRTIO_BLK VIRTIO_NET EXT4_FS; do
+  if ! grep -qx "CONFIG_${sym}=y" "$BUILD/.config"; then
+    echo "ERROR: Required built-in kernel option CONFIG_${sym}=y is missing." >&2
+    exit 1
+  fi
+done
 
 echo "=== Compiling RISC-V Host Kernel (-j$JOBS) ==="
 make -C "$SRC" O="$BUILD" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" -j"$JOBS" Image

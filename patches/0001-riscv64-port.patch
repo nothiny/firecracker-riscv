@@ -1,0 +1,2686 @@
+diff --git a/src/firecracker/src/api_server/mod.rs b/src/firecracker/src/api_server/mod.rs
+index 20fabe76ea95423c404b39e6092ed514b532f0a0..0c32d59991f39515ec83a776dc4276435481adaa 100644
+--- a/src/firecracker/src/api_server/mod.rs
++++ b/src/firecracker/src/api_server/mod.rs
+@@ -232,7 +232,7 @@ mod tests {
+             }
+         ]
+     }"#;
+-    #[cfg(target_arch = "aarch64")]
++    #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+     pub const TEST_UNESCAPED_JSON_TEMPLATE: &str = r#"{
+         "reg_modifiers": [
+             {
+diff --git a/src/firecracker/src/api_server/parsed_request.rs b/src/firecracker/src/api_server/parsed_request.rs
+index b9ffc0cf5ccebc4ebd8207db6ec35381382e1832..dc9a5d3099768b1fdde607e47ccfe5f55c79b5be 100644
+--- a/src/firecracker/src/api_server/parsed_request.rs
++++ b/src/firecracker/src/api_server/parsed_request.rs
+@@ -1098,7 +1098,7 @@ pub mod tests {
+         let req = connection.pop_parsed_request().unwrap();
+         #[cfg(target_arch = "x86_64")]
+         ParsedRequest::try_from(&req).unwrap();
+-        #[cfg(target_arch = "aarch64")]
++        #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+         ParsedRequest::try_from(&req).unwrap_err();
+     }
+ 
+diff --git a/src/firecracker/src/api_server/request/machine_configuration.rs b/src/firecracker/src/api_server/request/machine_configuration.rs
+index 3ba88682d502f5d9486e4745f8fc059a6bbc9706..9d044344bfb5ca9372cdd2ec11acf4606531afd8 100644
+--- a/src/firecracker/src/api_server/request/machine_configuration.rs
++++ b/src/firecracker/src/api_server/request/machine_configuration.rs
+@@ -207,7 +207,7 @@ mod tests {
+                 VmmAction::UpdateMachineConfiguration(expected_config)
+             );
+         }
+-        #[cfg(target_arch = "aarch64")]
++        #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+         {
+             parse_put_machine_config(&Body::new(body)).unwrap_err();
+         }
+@@ -260,7 +260,7 @@ mod tests {
+         let body = r#"{
+             "cpu_template": "T2"
+         }"#;
+-        #[cfg(target_arch = "aarch64")]
++        #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+         parse_patch_machine_config(&Body::new(body)).unwrap_err();
+         #[cfg(target_arch = "x86_64")]
+         parse_patch_machine_config(&Body::new(body)).unwrap();
+diff --git a/src/seccompiler/build.rs b/src/seccompiler/build.rs
+index d0d2a30e39eba56a6c76f8186433e261e15efc5e..19bba2f3b7bc2c64c7cc7fa21a8e1f93e4855386 100644
+--- a/src/seccompiler/build.rs
++++ b/src/seccompiler/build.rs
+@@ -1,7 +1,12 @@
+-// Copyright 2024 Amazon.com, Inc. or its affiliates. All Rights Reserved.
++// Copyright 2025 Amazon.com, Inc. or its affiliates. All Rights Reserved.
+ // SPDX-License-Identifier: Apache-2.0
+ 
+ fn main() {
+-    println!("cargo::rustc-link-search=/usr/local/lib");
+-    println!("cargo::rustc-link-lib=seccomp");
++    println!("cargo:rerun-if-env-changed=FC_RV_PREFIX");
++    if let Ok(prefix) = std::env::var("FC_RV_PREFIX") {
++        let lib_dir = format!("{prefix}/lib");
++        if std::path::Path::new(&lib_dir).exists() {
++            println!("cargo:rustc-link-search=native={lib_dir}");
++        }
++    }
+ }
+diff --git a/src/seccompiler/src/bindings.rs b/src/seccompiler/src/bindings.rs
+index 08330a1f7996a935c2be26053a6ae1810874e818..e99d28bb8a5bc7ceae8353f014ef4709933f85cf 100644
+--- a/src/seccompiler/src/bindings.rs
++++ b/src/seccompiler/src/bindings.rs
+@@ -56,6 +56,7 @@ pub struct scmp_arg_cmp {
+ 
+ pub const SCMP_ARCH_X86_64: u32 = 0xc000003e;
+ pub const SCMP_ARCH_AARCH64: u32 = 0xc00000b7;
++pub const SCMP_ARCH_RISCV64: u32 = 0xc00000f3;
+ /// Kill the process
+ pub const SCMP_ACT_KILL_PROCESS: u32 = 0x80000000;
+ /// Kill the thread
+diff --git a/src/seccompiler/src/types.rs b/src/seccompiler/src/types.rs
+index 8aa745bb937bd5d8a0f4b3641064522892d02b0d..f280a0f1c28b6b5e298702d2c01abf7bdd3c3921 100644
+--- a/src/seccompiler/src/types.rs
++++ b/src/seccompiler/src/types.rs
+@@ -189,6 +189,7 @@ pub struct BpfJson(pub BTreeMap<String, Filter>);
+ pub enum TargetArch {
+     X86_64,
+     Aarch64,
++    Riscv64,
+ }
+ 
+ impl TargetArch {
+@@ -196,6 +197,7 @@ impl TargetArch {
+         match self {
+             TargetArch::X86_64 => SCMP_ARCH_X86_64,
+             TargetArch::Aarch64 => SCMP_ARCH_AARCH64,
++            TargetArch::Riscv64 => SCMP_ARCH_RISCV64,
+         }
+     }
+ }
+@@ -206,6 +208,7 @@ impl FromStr for TargetArch {
+         match s.to_lowercase().as_str() {
+             "x86_64" => Ok(TargetArch::X86_64),
+             "aarch64" => Ok(TargetArch::Aarch64),
++            "riscv64" => Ok(TargetArch::Riscv64),
+             _ => Err(s.to_string()),
+         }
+     }
+diff --git a/src/vmm/Cargo.toml b/src/vmm/Cargo.toml
+index 8c57f732b9f088f49e5d30ac190331fa75af9100..fa32e195176e19647fdcf3993c7b4e1b9152c968 100644
+--- a/src/vmm/Cargo.toml
++++ b/src/vmm/Cargo.toml
+@@ -61,7 +61,7 @@ vm-superio = "0.8.2"
+ vmm-sys-util = { version = "0.15.0", features = ["with-serde"] }
+ zerocopy = { version = "0.8.50" }
+ 
+-[target.'cfg(target_arch = "aarch64")'.dependencies]
++[target.'cfg(any(target_arch = "aarch64", target_arch = "riscv64"))'.dependencies]
+ vm-fdt = "0.3.0"
+ 
+ [dev-dependencies]
+diff --git a/src/vmm/src/arch/mod.rs b/src/vmm/src/arch/mod.rs
+index cd4ea4ee0ed49067f04d3dfeb4e05becd57092a3..04688898c8e3749a38b321271c104a90f51cbb72 100644
+--- a/src/vmm/src/arch/mod.rs
++++ b/src/vmm/src/arch/mod.rs
+@@ -43,13 +43,30 @@ pub use crate::arch::x86_64::{
+     get_kernel_start, initrd_load_addr, layout::*, load_kernel,
+ };
+ 
++
++/// Module for riscv64 related functionality.
++#[cfg(target_arch = "riscv64")]
++pub mod riscv64;
++
++#[cfg(target_arch = "riscv64")]
++pub use riscv64::kvm::{Kvm, KvmArchError, OptionalCapabilities};
++#[cfg(target_arch = "riscv64")]
++pub use riscv64::vcpu::*;
++#[cfg(target_arch = "riscv64")]
++pub use riscv64::vm::{KvmVm, KvmVmError, VmState};
++#[cfg(target_arch = "riscv64")]
++pub use riscv64::{
++    ConfigurationError, MAX_GUEST_MEM_SIZE, arch_memory_regions, configure_system_for_boot,
++    get_kernel_start, initrd_load_addr, layout::*, load_kernel,
++};
++
+ /// Types of devices that can get attached to this platform.
+ #[derive(Clone, Debug, PartialEq, Eq, Hash, Copy, Serialize, Deserialize)]
+ pub enum DeviceType {
+     /// Device Type: Virtio.
+     Virtio(u32),
+     /// Device Type: Serial.
+-    #[cfg(target_arch = "aarch64")]
++    #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+     Serial,
+     /// Device Type: RTC.
+     #[cfg(target_arch = "aarch64")]
+diff --git a/src/vmm/src/arch/riscv64/aia/mod.rs b/src/vmm/src/arch/riscv64/aia/mod.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..3b44a0629444732f087d4d864cbbe8e7c8a89a01
+--- /dev/null
++++ b/src/vmm/src/arch/riscv64/aia/mod.rs
+@@ -0,0 +1,342 @@
++// Copyright 2025 Amazon.com, Inc. or its affiliates. All Rights Reserved.
++// SPDX-License-Identifier: Apache-2.0
++
++//! In-kernel KVM RISC-V AIA (Advanced Interrupt Architecture: APLIC + IMSIC) management.
++
++pub mod regs;
++
++use kvm_bindings::{
++    KVM_DEV_RISCV_AIA_ADDR_APLIC, KVM_DEV_RISCV_AIA_CONFIG_HART_BITS,
++    KVM_DEV_RISCV_AIA_CONFIG_IDS, KVM_DEV_RISCV_AIA_CONFIG_MODE, KVM_DEV_RISCV_AIA_CONFIG_SRCS,
++    KVM_DEV_RISCV_AIA_CTRL_INIT, KVM_DEV_RISCV_AIA_GRP_ADDR, KVM_DEV_RISCV_AIA_GRP_APLIC,
++    KVM_DEV_RISCV_AIA_GRP_CONFIG, KVM_DEV_RISCV_AIA_GRP_CTRL, KVM_DEV_RISCV_AIA_GRP_IMSIC,
++    KVM_DEV_RISCV_AIA_MODE_AUTO, KVM_DEV_RISCV_AIA_MODE_EMUL, kvm_create_device, kvm_device_attr,
++    kvm_device_type_KVM_DEV_TYPE_RISCV_AIA,
++};
++use kvm_ioctls::{DeviceFd, VmFd};
++
++use crate::arch::riscv64::aia::regs::{
++    APLIC_DOMAINCFG, APLIC_GENMSI, APLIC_SETIE_BASE, APLIC_SETIP_BASE, APLIC_SOURCECFG_BASE,
++    APLIC_TARGET_BASE, AiaAplicReg, AiaImsicReg, AiaState, IMSIC_EIDELIVERY, IMSIC_EIE0,
++    IMSIC_EIP0, IMSIC_EITHRESHOLD, imsic_mkattr,
++};
++use crate::arch::riscv64::layout::{
++    APLIC_MEM_SIZE, APLIC_MEM_START, GSI_LEGACY_NUM, IMSIC_FILE_SIZE, IMSIC_MEM_START,
++};
++
++/// Errors thrown while configuring or saving/restoring the RISC-V AIA device.
++#[derive(Debug, PartialEq, Eq, thiserror::Error, displaydoc::Display)]
++pub enum AiaError {
++    /// Error while creating KVM AIA device: {0}
++    CreateAia(kvm_ioctls::Error),
++    /// Error while setting KVM AIA device attribute: {0}
++    SetDeviceAttribute(kvm_ioctls::Error),
++    /// Error while getting KVM AIA device attribute: {0}
++    GetDeviceAttribute(kvm_ioctls::Error),
++}
++
++/// Handle to the in-kernel KVM RISC-V AIA interrupt controller.
++#[derive(Debug)]
++pub struct AiaDevice {
++    fd: DeviceFd,
++    vcpu_count: u64,
++    num_ids: u32,
++    num_srcs: u32,
++    hart_bits: u32,
++    aplic_addr: u64,
++    aplic_size: u64,
++    imsic_addr: u64,
++    imsic_size: u64,
++}
++
++impl AiaDevice {
++    /// Returns the underlying KVM device file descriptor.
++    pub fn device_fd(&self) -> &DeviceFd {
++        &self.fd
++    }
++
++    /// Returns number of vCPUs wired into this AIA.
++    pub fn vcpu_count(&self) -> u64 {
++        self.vcpu_count
++    }
++
++    /// Returns number of IMSIC interrupt identities per hart.
++    pub fn num_ids(&self) -> u32 {
++        self.num_ids
++    }
++
++    /// Returns number of APLIC wired interrupt sources.
++    pub fn num_srcs(&self) -> u32 {
++        self.num_srcs
++    }
++
++    /// Returns `hart-index-bits` configured in KVM AIA.
++    pub fn hart_bits(&self) -> u32 {
++        self.hart_bits
++    }
++
++    /// Returns APLIC (base_addr, size).
++    pub fn aplic_region(&self) -> (u64, u64) {
++        (self.aplic_addr, self.aplic_size)
++    }
++
++    /// Returns IMSIC (base_addr, total_size).
++    pub fn imsic_region(&self) -> (u64, u64) {
++        (self.imsic_addr, self.imsic_size)
++    }
++
++    fn set_attr_u32(&self, group: u32, attr: u64, val: &u32) -> Result<(), AiaError> {
++        let dev_attr = kvm_device_attr {
++            flags: 0,
++            group,
++            attr,
++            addr: std::ptr::from_ref(val) as u64,
++        };
++        self.fd
++            .set_device_attr(&dev_attr)
++            .map_err(AiaError::SetDeviceAttribute)
++    }
++
++    fn get_attr_u32(&self, group: u32, attr: u64) -> Result<u32, AiaError> {
++        let mut val: u32 = 0;
++        let mut dev_attr = kvm_device_attr {
++            flags: 0,
++            group,
++            attr,
++            addr: std::ptr::from_mut(&mut val) as u64,
++        };
++        // SAFETY: `dev_attr.addr` points to a valid local `val` matching KVM attribute width.
++        unsafe { self.fd.get_device_attr(&mut dev_attr) }
++            .map_err(AiaError::GetDeviceAttribute)?;
++        Ok(val)
++    }
++
++    fn set_attr_u64(&self, group: u32, attr: u64, val: &u64) -> Result<(), AiaError> {
++        let dev_attr = kvm_device_attr {
++            flags: 0,
++            group,
++            attr,
++            addr: std::ptr::from_ref(val) as u64,
++        };
++        self.fd
++            .set_device_attr(&dev_attr)
++            .map_err(AiaError::SetDeviceAttribute)
++    }
++
++    fn get_attr_u64(&self, group: u32, attr: u64) -> Result<u64, AiaError> {
++        let mut val: u64 = 0;
++        let mut dev_attr = kvm_device_attr {
++            flags: 0,
++            group,
++            attr,
++            addr: std::ptr::from_mut(&mut val) as u64,
++        };
++        // SAFETY: `dev_attr.addr` points to a valid local `val` matching KVM attribute width.
++        unsafe { self.fd.get_device_attr(&mut dev_attr) }
++            .map_err(AiaError::GetDeviceAttribute)?;
++        Ok(val)
++    }
++
++    /// Save complete AIA state (APLIC registers + per-vCPU 64-bit IMSIC registers).
++    pub fn save_device(&self) -> Result<AiaState, AiaError> {
++        let mut aplic_regs = Vec::new();
++
++        // 1. SOURCECFG[1..=num_srcs] (must be restored before TARGET/SETIE/SETIP)
++        for src in 1..=u64::from(self.num_srcs) {
++            let attr = APLIC_SOURCECFG_BASE + (src - 1) * 4;
++            let val = self.get_attr_u32(KVM_DEV_RISCV_AIA_GRP_APLIC, attr)?;
++            aplic_regs.push(AiaAplicReg { attr, val });
++        }
++
++        // 2. TARGET[1..=num_srcs]
++        for src in 1..=u64::from(self.num_srcs) {
++            let attr = APLIC_TARGET_BASE + (src - 1) * 4;
++            let val = self.get_attr_u32(KVM_DEV_RISCV_AIA_GRP_APLIC, attr)?;
++            aplic_regs.push(AiaAplicReg { attr, val });
++        }
++
++        // 3. SETIE[0..nr_words] and SETIP[0..nr_words]
++        let nr_irqs = u64::from(self.num_srcs) + 1;
++        let nr_words = nr_irqs.div_ceil(32);
++        for word in 0..nr_words {
++            let attr = APLIC_SETIE_BASE + word * 4;
++            let val = self.get_attr_u32(KVM_DEV_RISCV_AIA_GRP_APLIC, attr)?;
++            aplic_regs.push(AiaAplicReg { attr, val });
++        }
++        for word in 0..nr_words {
++            let attr = APLIC_SETIP_BASE + word * 4;
++            let val = self.get_attr_u32(KVM_DEV_RISCV_AIA_GRP_APLIC, attr)?;
++            aplic_regs.push(AiaAplicReg { attr, val });
++        }
++
++        // 4. GENMSI & DOMAINCFG (DOMAINCFG restored last so global IE enables after routing)
++        let genmsi = self.get_attr_u32(KVM_DEV_RISCV_AIA_GRP_APLIC, APLIC_GENMSI)?;
++        aplic_regs.push(AiaAplicReg {
++            attr: APLIC_GENMSI,
++            val: genmsi,
++        });
++        let domaincfg = self.get_attr_u32(KVM_DEV_RISCV_AIA_GRP_APLIC, APLIC_DOMAINCFG)?;
++        aplic_regs.push(AiaAplicReg {
++            attr: APLIC_DOMAINCFG,
++            val: domaincfg,
++        });
++
++        // 5. Per-vCPU 64-bit IMSIC registers (`unsigned long` on riscv64).
++        // On 64-bit RISC-V, EIP/EIE are accessed only at even indices (0, 2, 4, ...),
++        // with each 64-bit register covering 64 interrupt IDs.
++        let mut imsic_regs = Vec::new();
++        let nr_eix = u64::from(self.num_ids + 64) / 64;
++        for vcpu in 0..self.vcpu_count {
++            for isel in [IMSIC_EIDELIVERY, IMSIC_EITHRESHOLD] {
++                let attr = imsic_mkattr(vcpu, isel);
++                let val = self.get_attr_u64(KVM_DEV_RISCV_AIA_GRP_IMSIC, attr)?;
++                imsic_regs.push(AiaImsicReg { attr, val });
++            }
++            for k in 0..nr_eix {
++                let eie_attr = imsic_mkattr(vcpu, IMSIC_EIE0 + k * 2);
++                let eie_val = self.get_attr_u64(KVM_DEV_RISCV_AIA_GRP_IMSIC, eie_attr)?;
++                imsic_regs.push(AiaImsicReg {
++                    attr: eie_attr,
++                    val: eie_val,
++                });
++
++                let eip_attr = imsic_mkattr(vcpu, IMSIC_EIP0 + k * 2);
++                let eip_val = self.get_attr_u64(KVM_DEV_RISCV_AIA_GRP_IMSIC, eip_attr)?;
++                imsic_regs.push(AiaImsicReg {
++                    attr: eip_attr,
++                    val: eip_val,
++                });
++            }
++        }
++
++        Ok(AiaState {
++            aplic_regs,
++            imsic_regs,
++        })
++    }
++
++    /// Restore complete AIA state (IMSIC per-vCPU files first, then APLIC routing & enables).
++    pub fn restore_device(&self, state: &AiaState) -> Result<(), AiaError> {
++        for reg in &state.imsic_regs {
++            self.set_attr_u64(KVM_DEV_RISCV_AIA_GRP_IMSIC, reg.attr, &reg.val)?;
++        }
++        for reg in &state.aplic_regs {
++            self.set_attr_u32(KVM_DEV_RISCV_AIA_GRP_APLIC, reg.attr, &reg.val)?;
++        }
++        Ok(())
++    }
++}
++
++/// Compute `ceil(log2(vcpu_count))` for AIA IMSIC `hart-index-bits`.
++fn calc_hart_bits(vcpu_count: u64) -> u32 {
++    if vcpu_count <= 1 {
++        0
++    } else {
++        64 - (vcpu_count - 1).leading_zeros()
++    }
++}
++
++/// Create and initialize the in-kernel KVM RISC-V AIA irqchip (APLIC + IMSIC).
++///
++/// Must be called AFTER all vCPUs are created via `KVM_CREATE_VCPU` and BEFORE first `KVM_RUN`.
++pub fn create_aia(vm: &VmFd, vcpu_count: u64) -> Result<AiaDevice, AiaError> {
++    let mut create_dev = kvm_create_device {
++        type_: kvm_device_type_KVM_DEV_TYPE_RISCV_AIA,
++        fd: 0,
++        flags: 0,
++    };
++    let fd = vm
++        .create_device(&mut create_dev)
++        .map_err(AiaError::CreateAia)?;
++
++    // Linux KVM AIA requires:
++    // 1. nr_ids >= nr_sources
++    // 2. (nr_ids & 63) == 63 (valid values: 63, 127, 191, 255, ...)
++    // 3. nr_ids < host_max_ids (host QEMU IMSIC exposes 255 IDs -> 127 is always valid for 96 sources)
++    let num_srcs = GSI_LEGACY_NUM;
++    let num_ids = ((num_srcs + 64) & !63) - 1; // 96 -> 127
++    let hart_bits = calc_hart_bits(vcpu_count);
++    let imsic_size = IMSIC_FILE_SIZE * (1u64 << hart_bits);
++
++    let aia = AiaDevice {
++        fd,
++        vcpu_count,
++        num_ids,
++        num_srcs,
++        hart_bits,
++        aplic_addr: APLIC_MEM_START,
++        aplic_size: APLIC_MEM_SIZE,
++        imsic_addr: IMSIC_MEM_START,
++        imsic_size,
++    };
++
++    // Default to in-kernel software IMSIC emulation (KVM_DEV_RISCV_AIA_MODE_EMUL):
++    // 1. Works on all RISC-V KVM hosts regardless of HGEI / aia-guests hardware count.
++    // 2. Avoids lost cross-hart IMSIC IPIs during vCPU migration under QEMU TCG + Linux 6.12
++    //    KVM HWACCEL/AUTO VS-file remapping.
++    // 3. Keeps all IMSIC interrupt state deterministically in swfile for snapshot/restore.
++    // Users on physical RISC-V servers with hardware IMSIC guest files can opt into AUTO
++    // via `FC_RISCV_AIA_MODE=auto`.
++    let prefer_auto = std::env::var("FC_RISCV_AIA_MODE")
++        .map(|v| v.eq_ignore_ascii_case("auto"))
++        .unwrap_or(false);
++    let mode = if prefer_auto {
++        KVM_DEV_RISCV_AIA_MODE_AUTO
++    } else {
++        KVM_DEV_RISCV_AIA_MODE_EMUL
++    };
++    if aia
++        .set_attr_u32(
++            KVM_DEV_RISCV_AIA_GRP_CONFIG,
++            u64::from(KVM_DEV_RISCV_AIA_CONFIG_MODE),
++            &mode,
++        )
++        .is_err()
++        && mode != KVM_DEV_RISCV_AIA_MODE_EMUL
++    {
++        let fallback = KVM_DEV_RISCV_AIA_MODE_EMUL;
++        aia.set_attr_u32(
++            KVM_DEV_RISCV_AIA_GRP_CONFIG,
++            u64::from(KVM_DEV_RISCV_AIA_CONFIG_MODE),
++            &fallback,
++        )?;
++    }
++
++    aia.set_attr_u32(
++        KVM_DEV_RISCV_AIA_GRP_CONFIG,
++        u64::from(KVM_DEV_RISCV_AIA_CONFIG_IDS),
++        &num_ids,
++    )?;
++
++    aia.set_attr_u32(
++        KVM_DEV_RISCV_AIA_GRP_CONFIG,
++        u64::from(KVM_DEV_RISCV_AIA_CONFIG_SRCS),
++        &num_srcs,
++    )?;
++
++    aia.set_attr_u32(
++        KVM_DEV_RISCV_AIA_GRP_CONFIG,
++        u64::from(KVM_DEV_RISCV_AIA_CONFIG_HART_BITS),
++        &hart_bits,
++    )?;
++
++    aia.set_attr_u64(
++        KVM_DEV_RISCV_AIA_GRP_ADDR,
++        u64::from(KVM_DEV_RISCV_AIA_ADDR_APLIC),
++        &aia.aplic_addr,
++    )?;
++
++    for cpu in 0..vcpu_count {
++        let imsic_addr = IMSIC_MEM_START + cpu * IMSIC_FILE_SIZE;
++        aia.set_attr_u64(KVM_DEV_RISCV_AIA_GRP_ADDR, 1 + cpu, &imsic_addr)?;
++    }
++
++    let init_dummy: u64 = 0;
++    aia.set_attr_u64(
++        KVM_DEV_RISCV_AIA_GRP_CTRL,
++        u64::from(KVM_DEV_RISCV_AIA_CTRL_INIT),
++        &init_dummy,
++    )?;
++
++    Ok(aia)
++}
+diff --git a/src/vmm/src/arch/riscv64/aia/regs.rs b/src/vmm/src/arch/riscv64/aia/regs.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..9e7a230b69dcde763c33accfdbafddbfc6ad569f
+--- /dev/null
++++ b/src/vmm/src/arch/riscv64/aia/regs.rs
+@@ -0,0 +1,57 @@
++#![allow(missing_docs)]
++// Copyright 2025 Amazon.com, Inc. or its affiliates. All Rights Reserved.
++// SPDX-License-Identifier: Apache-2.0
++
++//! RISC-V AIA (APLIC + IMSIC) register state definitions for snapshot/restore.
++
++use serde::{Deserialize, Serialize};
++
++/// APLIC MMIO register offsets accepted by `KVM_DEV_RISCV_AIA_GRP_APLIC`.
++pub const APLIC_DOMAINCFG: u64 = 0x0000;
++pub const APLIC_SOURCECFG_BASE: u64 = 0x0004;
++pub const APLIC_SETIP_BASE: u64 = 0x1c00;
++pub const APLIC_SETIE_BASE: u64 = 0x1e00;
++pub const APLIC_GENMSI: u64 = 0x3000;
++pub const APLIC_TARGET_BASE: u64 = 0x3004;
++
++/// IMSIC indirect register selector values accepted by `KVM_DEV_RISCV_AIA_GRP_IMSIC`.
++pub const IMSIC_EIDELIVERY: u64 = 0x70;
++pub const IMSIC_EITHRESHOLD: u64 = 0x72;
++pub const IMSIC_EIP0: u64 = 0x80;
++pub const IMSIC_EIE0: u64 = 0xc0;
++
++/// Bit shift separating vCPU ID and IMSIC `iselect` in `KVM_DEV_RISCV_AIA_GRP_IMSIC` attr.
++const KVM_DEV_RISCV_AIA_IMSIC_ISEL_BITS: u32 = 12;
++const KVM_DEV_RISCV_AIA_IMSIC_ISEL_MASK: u64 = (1u64 << KVM_DEV_RISCV_AIA_IMSIC_ISEL_BITS) - 1;
++
++/// Build a `KVM_DEV_RISCV_AIA_GRP_IMSIC` attribute identifier for `(vcpu_id, isel)`.
++pub const fn imsic_mkattr(vcpu_id: u64, isel: u64) -> u64 {
++    (vcpu_id << KVM_DEV_RISCV_AIA_IMSIC_ISEL_BITS) | (isel & KVM_DEV_RISCV_AIA_IMSIC_ISEL_MASK)
++}
++
++/// Saved state of a single 32-bit APLIC register.
++#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
++pub struct AiaAplicReg {
++    /// APLIC register offset within the MMIO page.
++    pub attr: u64,
++    /// 32-bit register value.
++    pub val: u32,
++}
++
++/// Saved state of a single 64-bit IMSIC indirect register (`unsigned long` on riscv64).
++#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
++pub struct AiaImsicReg {
++    /// Encoded `(vcpu_id << 12) | isel` attribute identifier.
++    pub attr: u64,
++    /// 64-bit register value.
++    pub val: u64,
++}
++
++/// Serializable state of the KVM RISC-V AIA irqchip (APLIC + per-vCPU IMSIC).
++#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
++pub struct AiaState {
++    /// Saved APLIC MMIO register state (ordered for safe restore).
++    pub aplic_regs: Vec<AiaAplicReg>,
++    /// Saved per-vCPU IMSIC indirect CSR register state.
++    pub imsic_regs: Vec<AiaImsicReg>,
++}
+diff --git a/src/vmm/src/arch/riscv64/fdt.rs b/src/vmm/src/arch/riscv64/fdt.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..f7c3c2239c3565b2568eea3402ec7924cd7350a8
+--- /dev/null
++++ b/src/vmm/src/arch/riscv64/fdt.rs
+@@ -0,0 +1,276 @@
++// Copyright 2025 Amazon.com, Inc. or its affiliates. All Rights Reserved.
++// SPDX-License-Identifier: Apache-2.0
++
++//! Dynamic Flattened Device Tree (FDT) generation for RISC-V 64-bit MicroVMs.
++
++use std::ffi::CString;
++use std::fmt::Debug;
++
++use aws_lc_rs::rand;
++use vm_fdt::{Error as VmFdtError, FdtWriter};
++use vm_memory::{Address, GuestMemoryBackend, GuestMemoryError, GuestMemoryRegion};
++
++use crate::DeviceManager;
++use crate::arch::riscv64::aia::AiaDevice;
++use crate::arch::riscv64::regs::Riscv64CpuInfo;
++use crate::device_manager::mmio::MMIODeviceInfo;
++use crate::initrd::InitrdConfig;
++use crate::vstate::memory::{GuestMemoryMmap, GuestRegionType};
++
++const ADDRESS_CELLS: u32 = 0x2;
++const SIZE_CELLS: u32 = 0x2;
++
++// RISC-V Supervisor External Interrupt (IRQ_S_EXT = 9)
++const IRQ_S_EXT: u32 = 9;
++// Edge-rising trigger for EventFd-backed KVM_IRQFD (ns16550a + virtio-mmio)
++const IRQ_TYPE_EDGE_RISING: u32 = 1;
++
++/// Errors thrown while constructing the Flattened Device Tree for riscv64.
++#[derive(Debug, thiserror::Error, displaydoc::Display)]
++pub enum FdtError {
++    /// Create FDT error: {0}
++    CreateFdt(#[from] VmFdtError),
++    /// Failure in writing FDT in memory: {0}
++    WriteFdtToMemory(#[from] GuestMemoryError),
++}
++
++/// Creates the Flattened Device Tree blob for a riscv64 microVM.
++#[allow(clippy::too_many_arguments)]
++pub fn create_fdt(
++    guest_mem: &GuestMemoryMmap,
++    vcpu_count: u32,
++    cpu_info: &Riscv64CpuInfo,
++    cmdline: CString,
++    device_manager: &DeviceManager,
++    aia_device: &AiaDevice,
++    initrd: &Option<InitrdConfig>,
++) -> Result<Vec<u8>, FdtError> {
++    let mut fdt = FdtWriter::new()?;
++
++    let imsic_phandle: u32 = vcpu_count * 2 + 1;
++    let aplic_phandle: u32 = vcpu_count * 2 + 2;
++
++    let root = fdt.begin_node("")?;
++    fdt.property_string("compatible", "riscv-virtio")?;
++    fdt.property_string("model", "firecracker,riscv64")?;
++    fdt.property_u32("#address-cells", ADDRESS_CELLS)?;
++    fdt.property_u32("#size-cells", SIZE_CELLS)?;
++
++    create_chosen_node(&mut fdt, cmdline, device_manager, initrd)?;
++    create_memory_node(&mut fdt, guest_mem)?;
++    create_cpu_nodes(&mut fdt, vcpu_count, cpu_info)?;
++    create_soc_node(&mut fdt, vcpu_count, device_manager, aia_device, imsic_phandle, aplic_phandle)?;
++
++    fdt.end_node(root)?;
++    Ok(fdt.finish()?)
++}
++
++fn create_chosen_node(
++    fdt: &mut FdtWriter,
++    cmdline: CString,
++    device_manager: &DeviceManager,
++    initrd: &Option<InitrdConfig>,
++) -> Result<(), FdtError> {
++    let chosen = fdt.begin_node("chosen")?;
++    fdt.property_string("bootargs", cmdline.to_str().unwrap_or(""))?;
++
++    if let Some(serial_info) = device_manager.mmio_platform_devices.serial_device_info() {
++        fdt.property_string("stdout-path", &format!("/soc/serial@{:x}", serial_info.addr))?;
++    }
++
++    if let Some(initrd_config) = initrd {
++        let start = initrd_config.address.raw_value();
++        let end = start + initrd_config.size as u64;
++        fdt.property_u64("linux,initrd-start", start)?;
++        fdt.property_u64("linux,initrd-end", end)?;
++    }
++
++    let mut seed = [0u8; 64];
++    if rand::fill(&mut seed).is_ok() {
++        fdt.property("rng-seed", &seed)?;
++    }
++
++    fdt.end_node(chosen)?;
++    Ok(())
++}
++
++fn create_memory_node(fdt: &mut FdtWriter, guest_mem: &GuestMemoryMmap) -> Result<(), FdtError> {
++    let mut mem_reg = Vec::new();
++    let mut first_base = None;
++    for region in guest_mem
++        .iter()
++        .filter(|r| r.region_type == GuestRegionType::Dram)
++    {
++        let base = region.start_addr().raw_value();
++        if first_base.is_none() {
++            first_base = Some(base);
++        }
++        mem_reg.push(base);
++        mem_reg.push(region.len());
++    }
++    let base = first_base.unwrap_or(crate::arch::riscv64::layout::DRAM_MEM_START);
++    let mem_node = fdt.begin_node(&format!("memory@{base:x}"))?;
++    fdt.property_string("device_type", "memory")?;
++    fdt.property_array_u64("reg", &mem_reg)?;
++    fdt.end_node(mem_node)?;
++    Ok(())
++}
++
++fn create_cpu_nodes(
++    fdt: &mut FdtWriter,
++    vcpu_count: u32,
++    cpu_info: &Riscv64CpuInfo,
++) -> Result<(), FdtError> {
++    let cpus = fdt.begin_node("cpus")?;
++    fdt.property_u32("#address-cells", 1)?;
++    fdt.property_u32("#size-cells", 0)?;
++    fdt.property_u32("timebase-frequency", cpu_info.timer_freq)?;
++
++    for cpu_idx in 0..vcpu_count {
++        let intc_phandle = cpu_idx + 1;
++        let cpu_phandle = vcpu_count + 1 + cpu_idx;
++        let cpu = fdt.begin_node(&format!("cpu@{cpu_idx:x}"))?;
++        fdt.property_u32("phandle", cpu_phandle)?;
++        fdt.property_string("device_type", "cpu")?;
++        fdt.property_string("compatible", "riscv")?;
++        fdt.property_u32("reg", cpu_idx)?;
++        fdt.property_string("status", "okay")?;
++        fdt.property_string("mmu-type", cpu_info.mmu_type)?;
++        fdt.property_string("riscv,isa", &cpu_info.isa_string)?;
++        fdt.property_string("riscv,isa-base", "rv64i")?;
++        if !cpu_info.isa_extensions.is_empty() {
++            fdt.property_string_list("riscv,isa-extensions", cpu_info.isa_extensions.clone())?;
++        }
++        if let Some(sz) = cpu_info.cbom_block_size {
++            fdt.property_u32("riscv,cbom-block-size", sz)?;
++        }
++        if let Some(sz) = cpu_info.cboz_block_size {
++            fdt.property_u32("riscv,cboz-block-size", sz)?;
++        }
++
++        let intc = fdt.begin_node("interrupt-controller")?;
++        fdt.property_u32("#interrupt-cells", 1)?;
++        fdt.property_null("interrupt-controller")?;
++        fdt.property_string("compatible", "riscv,cpu-intc")?;
++        fdt.property_u32("phandle", intc_phandle)?;
++        fdt.end_node(intc)?;
++
++        fdt.end_node(cpu)?;
++    }
++
++    let cpu_map = fdt.begin_node("cpu-map")?;
++    let cluster0 = fdt.begin_node("cluster0")?;
++    for cpu_idx in 0..vcpu_count {
++        let cpu_phandle = vcpu_count + 1 + cpu_idx;
++        let core = fdt.begin_node(&format!("core{cpu_idx}"))?;
++        fdt.property_u32("cpu", cpu_phandle)?;
++        fdt.end_node(core)?;
++    }
++    fdt.end_node(cluster0)?;
++    fdt.end_node(cpu_map)?;
++
++    fdt.end_node(cpus)?;
++    Ok(())
++}
++
++fn create_soc_node(
++    fdt: &mut FdtWriter,
++    vcpu_count: u32,
++    device_manager: &DeviceManager,
++    aia_device: &AiaDevice,
++    imsic_phandle: u32,
++    aplic_phandle: u32,
++) -> Result<(), FdtError> {
++    let soc = fdt.begin_node("soc")?;
++    fdt.property_u32("#address-cells", ADDRESS_CELLS)?;
++    fdt.property_u32("#size-cells", SIZE_CELLS)?;
++    fdt.property_string("compatible", "simple-bus")?;
++    fdt.property_null("ranges")?;
++
++    // IMSIC node
++    let (imsic_base, imsic_size) = aia_device.imsic_region();
++    let imsic = fdt.begin_node(&format!("imsics@{imsic_base:x}"))?;
++    fdt.property_string("compatible", "riscv,imsics")?;
++    fdt.property_null("interrupt-controller")?;
++    fdt.property_u32("#interrupt-cells", 0)?;
++    fdt.property_null("msi-controller")?;
++    fdt.property_u32("#msi-cells", 0)?;
++    fdt.property_array_u64("reg", &[imsic_base, imsic_size])?;
++    let mut irq_ext = Vec::with_capacity((vcpu_count as usize) * 2);
++    for cpu_idx in 0..vcpu_count {
++        irq_ext.push(cpu_idx + 1);
++        irq_ext.push(IRQ_S_EXT);
++    }
++    fdt.property_array_u32("interrupts-extended", &irq_ext)?;
++    fdt.property_u32("riscv,num-ids", aia_device.num_ids())?;
++    if aia_device.hart_bits() > 0 {
++        fdt.property_u32("riscv,hart-index-bits", aia_device.hart_bits())?;
++    }
++    fdt.property_u32("phandle", imsic_phandle)?;
++    fdt.end_node(imsic)?;
++
++    // APLIC node (MSI delivery mode -> IMSIC)
++    let (aplic_base, aplic_size) = aia_device.aplic_region();
++    let aplic = fdt.begin_node(&format!("aplic@{aplic_base:x}"))?;
++    fdt.property_string("compatible", "riscv,aplic")?;
++    fdt.property_null("interrupt-controller")?;
++    fdt.property_u32("#interrupt-cells", 2)?;
++    fdt.property_array_u64("reg", &[aplic_base, aplic_size])?;
++    fdt.property_u32("riscv,num-sources", aia_device.num_srcs())?;
++    fdt.property_u32("msi-parent", imsic_phandle)?;
++    fdt.property_u32("phandle", aplic_phandle)?;
++    fdt.end_node(aplic)?;
++
++    // NS16550A MMIO serial console
++    if let Some(serial_info) = device_manager.mmio_platform_devices.serial_device_info() {
++        create_serial_node(fdt, serial_info, aplic_phandle)?;
++    }
++
++    // Virtio-MMIO devices sorted by address
++    if let Some(mmio_virtio_devices) = device_manager.mmio_virtio_devices() {
++        let mut virtio_mmio = mmio_virtio_devices.virtio_device_info();
++        virtio_mmio.sort_by_key(|a| a.addr);
++        for dev_info in virtio_mmio {
++            create_virtio_node(fdt, dev_info, aplic_phandle)?;
++        }
++    }
++
++    fdt.end_node(soc)?;
++    Ok(())
++}
++
++fn create_serial_node(
++    fdt: &mut FdtWriter,
++    dev_info: &MMIODeviceInfo,
++    aplic_phandle: u32,
++) -> Result<(), FdtError> {
++    let serial = fdt.begin_node(&format!("serial@{:x}", dev_info.addr))?;
++    fdt.property_string("compatible", "ns16550a")?;
++    fdt.property_array_u64("reg", &[dev_info.addr, dev_info.len])?;
++    fdt.property_u32("clock-frequency", 3_686_400)?;
++    fdt.property_u32("interrupt-parent", aplic_phandle)?;
++    fdt.property_array_u32(
++        "interrupts",
++        &[dev_info.gsi.unwrap(), IRQ_TYPE_EDGE_RISING],
++    )?;
++    fdt.end_node(serial)?;
++    Ok(())
++}
++
++fn create_virtio_node(
++    fdt: &mut FdtWriter,
++    dev_info: &MMIODeviceInfo,
++    aplic_phandle: u32,
++) -> Result<(), FdtError> {
++    let node = fdt.begin_node(&format!("virtio_mmio@{:x}", dev_info.addr))?;
++    fdt.property_null("dma-coherent")?;
++    fdt.property_string("compatible", "virtio,mmio")?;
++    fdt.property_array_u64("reg", &[dev_info.addr, dev_info.len])?;
++    fdt.property_u32("interrupt-parent", aplic_phandle)?;
++    fdt.property_array_u32(
++        "interrupts",
++        &[dev_info.gsi.unwrap(), IRQ_TYPE_EDGE_RISING],
++    )?;
++    fdt.end_node(node)?;
++    Ok(())
++}
+diff --git a/src/vmm/src/arch/riscv64/kvm.rs b/src/vmm/src/arch/riscv64/kvm.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..52438e5f9aa25cf0e99709977d10cecd8363d50f
+--- /dev/null
++++ b/src/vmm/src/arch/riscv64/kvm.rs
+@@ -0,0 +1,51 @@
++// Copyright 2025 Amazon.com, Inc. or its affiliates. All Rights Reserved.
++// SPDX-License-Identifier: Apache-2.0
++
++use std::convert::Infallible;
++
++use kvm_ioctls::Kvm as KvmFd;
++
++use crate::cpu_config::templates::KvmCapability;
++
++/// [`Kvm`] initialization cannot fail for riscv64.
++pub type KvmArchError = Infallible;
++
++/// Optional KVM capabilities probed on riscv64.
++#[derive(Debug, Default)]
++pub struct OptionalCapabilities {}
++
++/// Struct with KVM fd and architecture-associated parameters.
++#[derive(Debug)]
++pub struct Kvm {
++    /// KVM fd.
++    pub fd: KvmFd,
++    /// Additional capabilities specified in CPU template.
++    pub kvm_cap_modifiers: Vec<KvmCapability>,
++}
++
++impl Kvm {
++    pub(crate) const DEFAULT_CAPABILITIES: [u32; 6] = [
++        kvm_bindings::KVM_CAP_IOEVENTFD,
++        kvm_bindings::KVM_CAP_IRQFD,
++        kvm_bindings::KVM_CAP_USER_MEMORY,
++        kvm_bindings::KVM_CAP_DEVICE_CTRL,
++        kvm_bindings::KVM_CAP_MP_STATE,
++        kvm_bindings::KVM_CAP_ONE_REG,
++    ];
++
++    /// Initialize [`Kvm`] type for riscv64 architecture.
++    pub fn init_arch(
++        fd: KvmFd,
++        kvm_cap_modifiers: Vec<KvmCapability>,
++    ) -> Result<Self, KvmArchError> {
++        Ok(Self {
++            fd,
++            kvm_cap_modifiers,
++        })
++    }
++
++    /// Returns struct with optional capabilities statuses.
++    pub fn optional_capabilities(&self) -> OptionalCapabilities {
++        OptionalCapabilities {}
++    }
++}
+diff --git a/src/vmm/src/arch/riscv64/layout.rs b/src/vmm/src/arch/riscv64/layout.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..96844b0a63d96a9743b45952adcb939361966016
+--- /dev/null
++++ b/src/vmm/src/arch/riscv64/layout.rs
+@@ -0,0 +1,86 @@
++#![allow(missing_docs)]
++// Copyright 2025 Amazon.com, Inc. or its affiliates. All Rights Reserved.
++// SPDX-License-Identifier: Apache-2.0
++
++//! Guest physical memory and interrupt layout for RISC-V 64-bit MicroVMs.
++//!
++//! Address Map:
++//!   0x0c00_0000 .. 0x0c00_4000  APLIC (16 KiB, MSI delivery mode -> IMSIC)
++//!   0x2800_0000 .. 0x2810_0000  IMSIC (4 KiB per vCPU interrupt file)
++//!   0x4000_0000 .. 0x7000_0000  32-bit MMIO device space (BootTimer, NS16550A UART, Virtio-MMIO)
++//!   0x7000_0000 .. 0x8000_0000  PCIe ECAM (256 MiB, reserved for optional PCI transport)
++//!   0x8000_0000 ..              Guest DRAM (kernel loaded at +2 MiB text_offset, FDT at end)
++
++use crate::device_manager::mmio::MMIO_LEN;
++
++/// Start of RAM on RISC-V 64-bit.
++pub const DRAM_MEM_START: u64 = 0x8000_0000; // 2 GiB
++/// Maximum guest RAM size.
++pub const DRAM_MEM_MAX_SIZE: usize = 0x00FF_8000_0000;
++
++/// Start of reserved system memory region at beginning of DRAM.
++pub const SYSTEM_MEM_START: u64 = DRAM_MEM_START;
++/// Reserved 2 MiB region before kernel Image (matches standard RISC-V `text_offset = 0x20_0000`).
++pub const SYSTEM_MEM_SIZE: u64 = 0x20_0000;
++
++/// Maximum kernel command line size.
++pub const CMDLINE_MAX_SIZE: usize = 2048;
++
++/// Maximum size of the Flattened Device Tree blob.
++pub const FDT_MAX_SIZE: usize = 0x20_0000;
++
++/// RISC-V AIA APLIC base address and size (16 KiB).
++pub const APLIC_MEM_START: u64 = 0x0c00_0000;
++pub const APLIC_MEM_SIZE: u64 = 0x0000_4000;
++
++/// RISC-V AIA IMSIC base address and per-hart interrupt file stride (4 KiB).
++pub const IMSIC_MEM_START: u64 = 0x2800_0000;
++pub const IMSIC_FILE_SIZE: u64 = 0x0000_1000;
++
++/// RISC-V AIA wired IRQ sources: APLIC source 0 is reserved; valid sources start at 1.
++pub const GSI_LEGACY_START: u32 = 1;
++/// Number of legacy wired APLIC interrupt sources.
++pub const GSI_LEGACY_NUM: u32 = 96;
++/// Last legacy wired APLIC interrupt source.
++pub const GSI_LEGACY_END: u32 = GSI_LEGACY_START + GSI_LEGACY_NUM - 1;
++
++/// First GSI used by MSI after legacy GSIs.
++pub const GSI_MSI_START: u32 = GSI_LEGACY_END + 1;
++/// Highest available GSI in KVM.
++pub const GSI_MSI_END: u32 = 4095;
++/// Number of GSIs available for MSI.
++pub const GSI_MSI_NUM: u32 = GSI_MSI_END - GSI_MSI_START + 1;
++
++/// Start of 32-bit MMIO region (above AIA devices, below DRAM).
++pub const MMIO32_MEM_START: u64 = 1 << 30; // 1 GiB (0x4000_0000)
++/// Size of 32-bit MMIO region.
++pub const MMIO32_MEM_SIZE: u64 = DRAM_MEM_START - MMIO32_MEM_START;
++
++/// Size of MMIO region reserved for PCIe ECAM configuration accesses.
++pub const PCI_MMCONFIG_SIZE: u64 = 256 << 20;
++/// Start of MMIO region reserved for PCIe ECAM configuration accesses.
++pub const PCI_MMCONFIG_START: u64 = DRAM_MEM_START - PCI_MMCONFIG_SIZE;
++
++/// Memory region start for BootTimer pseudo device.
++pub const BOOT_DEVICE_MEM_START: u64 = MMIO32_MEM_START;
++/// Memory region start for NS16550A MMIO serial console.
++pub const SERIAL_MEM_START: u64 = BOOT_DEVICE_MEM_START + MMIO_LEN;
++
++/// Beginning of memory region for general 32-bit MMIO / Virtio devices.
++pub const MEM_32BIT_DEVICES_START: u64 = SERIAL_MEM_START + MMIO_LEN;
++/// Size of memory region for general 32-bit MMIO / Virtio devices.
++pub const MEM_32BIT_DEVICES_SIZE: u64 = PCI_MMCONFIG_START - MEM_32BIT_DEVICES_START;
++
++/// Start of 64-bit MMIO region.
++pub const MMIO64_MEM_START: u64 = 256 << 30;
++/// Size of 64-bit MMIO region.
++pub const MMIO64_MEM_SIZE: u64 = 256 << 30;
++
++/// Beginning of 64-bit MMIO device region.
++pub const MEM_64BIT_DEVICES_START: u64 = MMIO64_MEM_START;
++/// Size of 64-bit MMIO device region.
++pub const MEM_64BIT_DEVICES_SIZE: u64 = MMIO64_MEM_SIZE;
++/// First address past the 64-bit MMIO gap.
++pub const FIRST_ADDR_PAST_64BITS_MMIO: u64 = MMIO64_MEM_START + MMIO64_MEM_SIZE;
++/// Size of memory past the 64-bit MMIO gap.
++pub const PAST_64BITS_MMIO_SIZE: u64 = 512 << 30;
+diff --git a/src/vmm/src/arch/riscv64/mod.rs b/src/vmm/src/arch/riscv64/mod.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..ddbf65215e3cb2a11fd3a68d2bb1333917b4106c
+--- /dev/null
++++ b/src/vmm/src/arch/riscv64/mod.rs
+@@ -0,0 +1,201 @@
++// Copyright 2025 Amazon.com, Inc. or its affiliates. All Rights Reserved.
++// SPDX-License-Identifier: Apache-2.0
++
++//! RISC-V 64-bit architecture backend for Firecracker VMM.
++
++/// Module for the RISC-V AIA (APLIC + IMSIC) interrupt controller.
++pub mod aia;
++mod fdt;
++/// Architecture specific KVM-related code.
++pub mod kvm;
++/// Physical memory and IRQ layout for riscv64.
++pub mod layout;
++/// Logic for configuring and probing riscv64 registers.
++pub mod regs;
++/// Architecture specific vCPU code.
++pub mod vcpu;
++/// Architecture specific VM state code.
++pub mod vm;
++
++use std::fmt::Debug;
++use std::fs::File;
++
++use linux_loader::loader::pe::PE as Loader;
++use linux_loader::loader::{Cmdline, KernelLoader};
++use vm_memory::{GuestMemoryBackend, GuestMemoryError, GuestMemoryRegion};
++
++use crate::arch::{BootProtocol, EntryPoint, arch_memory_regions_with_gap};
++use crate::cpu_config::riscv64::{CpuConfiguration, CpuConfigurationError};
++use crate::cpu_config::templates::CustomCpuTemplate;
++use crate::initrd::InitrdConfig;
++use crate::utils::{u64_to_usize, usize_to_u64};
++use crate::vstate::memory::{
++    Address, Bytes, GuestAddress, GuestMemoryMmap, GuestRegionType, MemoryError,
++};
++use crate::vstate::vcpu::KvmVcpuError;
++use crate::vstate::vm::KvmVm;
++use crate::{DeviceManager, Kvm, Vcpu, VcpuConfig, align_up};
++
++/// Errors thrown while configuring riscv64 system.
++#[derive(Debug, thiserror::Error, displaydoc::Display)]
++pub enum ConfigurationError {
++    /// Failed to create a Flattened Device Tree for this riscv64 microVM: {0}
++    SetupFDT(#[from] fdt::FdtError),
++    /// Failed to write to guest memory: {0}
++    MemoryError(#[from] GuestMemoryError),
++    /// Cannot copy kernel file fd
++    KernelFile,
++    /// Cannot load kernel due to invalid memory configuration or invalid kernel image: {0}
++    KernelLoader(#[from] linux_loader::loader::Error),
++    /// Error creating vcpu configuration: {0}
++    VcpuConfig(#[from] CpuConfigurationError),
++    /// Error configuring the vcpu: {0}
++    VcpuConfigure(#[from] KvmVcpuError),
++}
++
++/// Largest guest memory size the fixed DRAM window can hold.
++pub const MAX_GUEST_MEM_SIZE: usize = layout::DRAM_MEM_MAX_SIZE;
++
++/// Returns a Vec of valid guest physical memory regions for riscv64.
++pub fn arch_memory_regions(size: usize) -> Result<Vec<(GuestAddress, usize)>, MemoryError> {
++    assert!(size > 0, "Attempt to allocate guest memory of length 0");
++
++    if size > MAX_GUEST_MEM_SIZE {
++        return Err(MemoryError::GuestMemoryTooLarge(size, MAX_GUEST_MEM_SIZE));
++    }
++
++    let mut regions = vec![];
++    if let Some((start_past_64bit_gap, remaining_past_64bit_gap)) = arch_memory_regions_with_gap(
++        &mut regions,
++        u64_to_usize(layout::DRAM_MEM_START),
++        size,
++        u64_to_usize(layout::MMIO64_MEM_START),
++        u64_to_usize(layout::MMIO64_MEM_SIZE),
++    ) && let Some((start_past_pmem_gap, remaining_past_pmem_gap)) = arch_memory_regions_with_gap(
++        &mut regions,
++        start_past_64bit_gap,
++        remaining_past_64bit_gap,
++        u64_to_usize(layout::FIRST_ADDR_PAST_64BITS_MMIO),
++        u64_to_usize(layout::PAST_64BITS_MMIO_SIZE),
++    ) {
++        regions.push((
++            GuestAddress(start_past_pmem_gap as u64),
++            remaining_past_pmem_gap,
++        ));
++    }
++
++    Ok(regions)
++}
++
++/// Configures the riscv64 microVM for booting Linux.
++#[allow(clippy::too_many_arguments)]
++pub fn configure_system_for_boot(
++    kvm: &Kvm,
++    vm: &KvmVm,
++    device_manager: &mut DeviceManager,
++    vcpus: &mut [Vcpu],
++    vcpu_count: u8,
++    smt: bool,
++    cpu_template: &CustomCpuTemplate,
++    entry_point: EntryPoint,
++    initrd: &Option<InitrdConfig>,
++    boot_cmdline: Cmdline,
++) -> Result<(), ConfigurationError> {
++    let cpu_config = CpuConfiguration::new(cpu_template, vcpus)?;
++    let cpu_config = CpuConfiguration::apply_template(cpu_config, cpu_template);
++
++    let vcpu_config = VcpuConfig {
++        vcpu_count,
++        smt,
++        cpu_config,
++    };
++
++    let optional_capabilities = kvm.optional_capabilities();
++    for vcpu in vcpus.iter_mut() {
++        vcpu.kvm_vcpu.configure(
++            vm.guest_memory(),
++            entry_point,
++            &vcpu_config,
++            &optional_capabilities,
++        )?;
++    }
++
++    let cpu_info = vcpus[0]
++        .kvm_vcpu
++        .probe_cpu_info()
++        .map_err(KvmVcpuError::ConfigureRegisters)?;
++
++    let cmdline = boot_cmdline
++        .as_cstring()
++        .expect("Cannot create cstring from cmdline string");
++
++    let fdt_bytes = fdt::create_fdt(
++        vm.guest_memory(),
++        u32::from(vcpu_count),
++        &cpu_info,
++        cmdline,
++        device_manager,
++        vm.get_irqchip(),
++        initrd,
++    )?;
++
++    let fdt_address = GuestAddress(get_fdt_addr(vm.guest_memory()));
++    vm.guest_memory()
++        .write_slice(fdt_bytes.as_slice(), fdt_address)?;
++
++    Ok(())
++}
++
++/// Returns the guest physical address where the RISC-V Linux Image is loaded.
++pub fn get_kernel_start() -> u64 {
++    layout::SYSTEM_MEM_START + layout::SYSTEM_MEM_SIZE
++}
++
++/// Returns the guest physical address where initrd can be loaded (just below FDT).
++pub fn initrd_load_addr(guest_mem: &GuestMemoryMmap, initrd_size: usize) -> Option<u64> {
++    let rounded_size = align_up!(
++        usize_to_u64(initrd_size),
++        usize_to_u64(super::GUEST_PAGE_SIZE)
++    );
++    GuestAddress(get_fdt_addr(guest_mem))
++        .checked_sub(rounded_size)
++        .filter(|&addr| guest_mem.address_in_range(addr))
++        .map(|addr| addr.raw_value())
++}
++
++/// Returns the guest physical address where the FDT blob is placed (top of first DRAM region).
++pub(crate) fn get_fdt_addr(mem: &GuestMemoryMmap) -> u64 {
++    let dram_region = mem
++        .iter()
++        .find(|region| region.region_type == GuestRegionType::Dram)
++        .unwrap();
++
++    dram_region
++        .last_addr()
++        .checked_sub(layout::FDT_MAX_SIZE as u64 - 1)
++        .filter(|&addr| mem.address_in_range(addr))
++        .map(|addr| addr.raw_value())
++        .unwrap_or(layout::DRAM_MEM_START)
++}
++
++/// Loads a RISC-V Linux `Image` into guest memory via `linux_loader::loader::pe::PE`.
++pub fn load_kernel(
++    kernel: &File,
++    guest_memory: &GuestMemoryMmap,
++) -> Result<EntryPoint, ConfigurationError> {
++    let mut kernel_file = kernel
++        .try_clone()
++        .map_err(|_| ConfigurationError::KernelFile)?;
++
++    let entry_addr = Loader::load(
++        guest_memory,
++        Some(GuestAddress(get_kernel_start())),
++        &mut kernel_file,
++        None,
++    )?;
++
++    Ok(EntryPoint {
++        entry_addr: entry_addr.kernel_load,
++        protocol: BootProtocol::LinuxBoot,
++    })
++}
+diff --git a/src/vmm/src/arch/riscv64/regs.rs b/src/vmm/src/arch/riscv64/regs.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..bdafe43422c75b39159f88db92c15a8616786ab6
+--- /dev/null
++++ b/src/vmm/src/arch/riscv64/regs.rs
+@@ -0,0 +1,341 @@
++#![allow(missing_docs)]
++// Copyright 2025 Amazon.com, Inc. or its affiliates. All Rights Reserved.
++// SPDX-License-Identifier: Apache-2.0
++
++//! RISC-V KVM `ONE_REG` definitions, register probing, and full snapshot save/restore helpers.
++
++use std::mem::offset_of;
++
++use kvm_bindings::{
++    KVM_REG_RISCV, KVM_REG_RISCV_CONFIG, KVM_REG_RISCV_CORE, KVM_REG_RISCV_CSR,
++    KVM_REG_RISCV_FP_D, KVM_REG_RISCV_FP_F, KVM_REG_RISCV_ISA_EXT, KVM_REG_RISCV_SBI_EXT,
++    KVM_REG_RISCV_SBI_STATE, KVM_REG_RISCV_TIMER, KVM_REG_RISCV_TYPE_MASK, KVM_REG_RISCV_VECTOR,
++    KVM_REG_SIZE_MASK, KVM_REG_SIZE_SHIFT, KVM_REG_SIZE_U64, RegList, kvm_riscv_config,
++    kvm_riscv_core, kvm_riscv_timer, user_regs_struct,
++};
++use kvm_ioctls::VcpuFd;
++use serde::{Deserialize, Serialize};
++
++use crate::arch::riscv64::vcpu::VcpuArchError;
++
++const fn reg_size_u64() -> u64 {
++    (KVM_REG_RISCV as u64) | KVM_REG_SIZE_U64
++}
++
++/// Returns the byte width encoded in a KVM `ONE_REG` identifier.
++pub const fn reg_size_bytes(reg_id: u64) -> usize {
++    let shift = ((reg_id & KVM_REG_SIZE_MASK) >> KVM_REG_SIZE_SHIFT) as u32;
++    1usize << shift
++}
++
++/// Helper for `KVM_REG_RISCV_CORE` register IDs.
++pub const fn core_reg_id(byte_offset: usize) -> u64 {
++    reg_size_u64() | (KVM_REG_RISCV_CORE as u64) | ((byte_offset / size_of::<u64>()) as u64)
++}
++
++/// Helper for `KVM_REG_RISCV_CONFIG` register IDs.
++pub const fn config_reg_id(byte_offset: usize) -> u64 {
++    reg_size_u64() | (KVM_REG_RISCV_CONFIG as u64) | ((byte_offset / size_of::<u64>()) as u64)
++}
++
++/// Helper for `KVM_REG_RISCV_TIMER` register IDs.
++pub const fn timer_reg_id(byte_offset: usize) -> u64 {
++    reg_size_u64() | (KVM_REG_RISCV_TIMER as u64) | ((byte_offset / size_of::<u64>()) as u64)
++}
++
++/// Helper for `KVM_REG_RISCV_ISA_EXT` single extension register IDs.
++pub const fn isa_ext_single_reg_id(ext_id: u64) -> u64 {
++    reg_size_u64() | (KVM_REG_RISCV_ISA_EXT as u64) | ext_id
++}
++
++pub const REG_CORE_PC: u64 =
++    core_reg_id(offset_of!(kvm_riscv_core, regs) + offset_of!(user_regs_struct, pc));
++pub const REG_CORE_A0: u64 =
++    core_reg_id(offset_of!(kvm_riscv_core, regs) + offset_of!(user_regs_struct, a0));
++pub const REG_CORE_A1: u64 =
++    core_reg_id(offset_of!(kvm_riscv_core, regs) + offset_of!(user_regs_struct, a1));
++
++pub const REG_CONFIG_ISA: u64 = config_reg_id(offset_of!(kvm_riscv_config, isa));
++pub const REG_CONFIG_ZICBOM_BLOCK_SIZE: u64 =
++    config_reg_id(offset_of!(kvm_riscv_config, zicbom_block_size));
++pub const REG_CONFIG_ZICBOZ_BLOCK_SIZE: u64 =
++    config_reg_id(offset_of!(kvm_riscv_config, zicboz_block_size));
++pub const REG_CONFIG_SATP_MODE: u64 = config_reg_id(offset_of!(kvm_riscv_config, satp_mode));
++
++pub const REG_TIMER_FREQ: u64 = timer_reg_id(offset_of!(kvm_riscv_timer, frequency));
++pub const REG_TIMER_TIME: u64 = timer_reg_id(offset_of!(kvm_riscv_timer, time));
++pub const REG_TIMER_COMPARE: u64 = timer_reg_id(offset_of!(kvm_riscv_timer, compare));
++pub const REG_TIMER_STATE: u64 = timer_reg_id(offset_of!(kvm_riscv_timer, state));
++
++/// Mapping of `KVM_RISCV_ISA_EXT_*` IDs to Device Tree ISA extension names.
++const ISA_EXT_TABLE: &[(u64, &str)] = &[
++    (7, "svpbmt"),
++    (8, "sstc"),
++    (9, "svinval"),
++    (10, "zihintpause"),
++    (11, "zicbom"),
++    (12, "zicboz"),
++    (13, "zbb"),
++    (14, "ssaia"),
++    (16, "svnapot"),
++    (17, "zba"),
++    (18, "zbs"),
++    (19, "zicntr"),
++    (20, "zicsr"),
++    (21, "zifencei"),
++    (22, "zihpm"),
++    (23, "smstateen"),
++    (24, "zicond"),
++    (25, "zbc"),
++    (54, "sscofpmf"),
++    (56, "zca"),
++    (57, "zcb"),
++    (58, "zcd"),
++    (61, "zawrs"),
++];
++
++/// Serializable RISC-V register (id, raw little-endian bytes).
++#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
++pub struct Riscv64Register {
++    /// KVM `ONE_REG` identifier.
++    pub id: u64,
++    /// Little-endian register value bytes.
++    pub value: Vec<u8>,
++}
++
++/// Collection of RISC-V registers saved in a snapshot.
++#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
++pub struct Riscv64RegisterVec(pub Vec<Riscv64Register>);
++
++/// Probed vCPU ISA and platform properties for FDT generation.
++#[derive(Debug, Clone)]
++pub struct Riscv64CpuInfo {
++    pub timer_freq: u32,
++    pub mmu_type: &'static str,
++    pub isa_string: String,
++    pub isa_extensions: Vec<String>,
++    pub cbom_block_size: Option<u32>,
++    pub cboz_block_size: Option<u32>,
++}
++
++/// Read a single 64-bit register via `KVM_GET_ONE_REG`.
++pub fn get_one_reg_u64(vcpu: &VcpuFd, id: u64) -> Result<u64, VcpuArchError> {
++    let mut buf = [0u8; 8];
++    vcpu.get_one_reg(id, &mut buf)
++        .map_err(|e| VcpuArchError::GetOneReg(id, e))?;
++    Ok(u64::from_le_bytes(buf))
++}
++
++/// Write a single 64-bit register via `KVM_SET_ONE_REG`.
++pub fn set_one_reg_u64(vcpu: &VcpuFd, id: u64, val: u64) -> Result<(), VcpuArchError> {
++    vcpu.set_one_reg(id, &val.to_le_bytes())
++        .map(|_| ())
++        .map_err(|e| VcpuArchError::SetOneReg(id, format!("{val:#x}"), e))
++}
++
++/// Enumerate all KVM `ONE_REG` register IDs supported by this vCPU.
++pub fn get_reg_list(vcpu: &VcpuFd) -> Result<Vec<u64>, VcpuArchError> {
++    let mut reg_list = RegList::new(0).map_err(|_| {
++        VcpuArchError::GetRegList(kvm_ioctls::Error::new(libc::ENOMEM))
++    })?;
++
++    match vcpu.get_reg_list(&mut reg_list) {
++        Ok(()) => {}
++        Err(err) if err.errno() == libc::E2BIG => {
++            let needed = reg_list.as_fam_struct_ref().n as usize;
++            reg_list = RegList::new(needed).map_err(|_| {
++                VcpuArchError::GetRegList(kvm_ioctls::Error::new(libc::ENOMEM))
++            })?;
++            vcpu.get_reg_list(&mut reg_list)
++                .map_err(VcpuArchError::GetRegList)?;
++        }
++        Err(err) => return Err(VcpuArchError::GetRegList(err)),
++    }
++
++    Ok(reg_list.as_slice().to_vec())
++}
++
++/// Save all KVM `ONE_REG` registers for a RISC-V vCPU.
++pub fn save_registers(vcpu: &VcpuFd) -> Result<Riscv64RegisterVec, VcpuArchError> {
++    let ids = get_reg_list(vcpu)?;
++    let mut regs = Vec::with_capacity(ids.len());
++
++    for id in ids {
++        let size = reg_size_bytes(id);
++        let mut buf = vec![0u8; size];
++        match vcpu.get_one_reg(id, &mut buf) {
++            Ok(_) => regs.push(Riscv64Register { id, value: buf }),
++            Err(err) if err.errno() == libc::ENOENT => {
++                // Skip inactive conditional registers reported in reg list.
++            }
++            Err(err) => return Err(VcpuArchError::GetOneReg(id, err)),
++        }
++    }
++
++    Ok(Riscv64RegisterVec(regs))
++}
++
++fn reg_type(id: u64) -> u32 {
++    (id & u64::from(KVM_REG_RISCV_TYPE_MASK)) as u32
++}
++
++/// Restoration priority key for RISC-V KVM `ONE_REG` registers:
++/// 0..=2: CONFIG / ISA_EXT / SBI_EXT (must be configured before architectural state & first run)
++/// 3: CORE / CSR (General + AIA + Smstateen) / FP_F / FP_D / VECTOR / SBI_STATE
++/// 4: TIMER_FREQ -> 5: TIMER_TIME -> 6: TIMER_STATE -> 7: TIMER_COMPARE
++///
++/// Note on TIMER ordering: in Linux 6.12 `arch/riscv/kvm/vcpu_timer.c`, writing
++/// `KVM_REG_RISCV_TIMER_REG(state) = ON` passes `reg_val` (1) to `timer_next_event`,
++/// overwriting `t->next_cycles`. Writing `REG_TIMER_COMPARE` strictly AFTER `REG_TIMER_STATE`
++/// restores the true `next_cycles` / `vstimecmp` deadline cleanly.
++fn restore_priority(id: u64) -> (u8, u64) {
++    match reg_type(id) {
++        KVM_REG_RISCV_CONFIG => (0, id),
++        KVM_REG_RISCV_ISA_EXT => (1, id),
++        KVM_REG_RISCV_SBI_EXT => (2, id),
++        KVM_REG_RISCV_CORE
++        | KVM_REG_RISCV_CSR
++        | KVM_REG_RISCV_FP_F
++        | KVM_REG_RISCV_FP_D
++        | KVM_REG_RISCV_VECTOR
++        | KVM_REG_RISCV_SBI_STATE => (3, id),
++        KVM_REG_RISCV_TIMER => {
++            let sub = match id {
++                REG_TIMER_FREQ => 4,
++                REG_TIMER_TIME => 5,
++                REG_TIMER_STATE => 6,
++                REG_TIMER_COMPARE => 7,
++                _ => 8,
++            };
++            (sub, id)
++        }
++        _ => (9, id),
++    }
++}
++
++fn is_config_like(id: u64) -> bool {
++    matches!(
++        reg_type(id),
++        KVM_REG_RISCV_CONFIG | KVM_REG_RISCV_ISA_EXT | KVM_REG_RISCV_SBI_EXT
++    )
++}
++
++/// Restore all saved KVM `ONE_REG` registers onto a newly created RISC-V vCPU.
++pub fn restore_registers(vcpu: &VcpuFd, regs: &Riscv64RegisterVec) -> Result<(), VcpuArchError> {
++    let mut ordered: Vec<&Riscv64Register> = regs.0.iter().collect();
++    ordered.sort_by_key(|r| restore_priority(r.id));
++
++    for reg in ordered {
++        // On Linux 6.12 `vcpu_timer.c`, `KVM_SET_ONE_REG(REG_TIMER_STATE, OFF)` calls
++        // `kvm_riscv_vcpu_timer_cancel()`, which returns `-EINVAL` when `t->next_set` is
++        // already false (the initial state of every freshly created vCPU). Skip redundant
++        // OFF writes if the live state is already OFF.
++        if reg.id == REG_TIMER_STATE
++            && reg.value.len() == 8
++            && u64::from_le_bytes(reg.value.as_slice().try_into().unwrap()) == 0
++        {
++            if let Ok(0) = get_one_reg_u64(vcpu, REG_TIMER_STATE) {
++                continue;
++            }
++        }
++        match vcpu.set_one_reg(reg.id, &reg.value) {
++            Ok(_) => {}
++            Err(err) if is_config_like(reg.id) => {
++                // For fixed/immutable config or extension bits on identical hardware,
++                // accept if the live vCPU already has the exact saved value.
++                let mut current = vec![0u8; reg.value.len()];
++                if vcpu.get_one_reg(reg.id, &mut current).is_ok() && current == reg.value {
++                    continue;
++                }
++                return Err(VcpuArchError::SetOneReg(
++                    reg.id,
++                    format!("{:02x?}", reg.value),
++                    err,
++                ));
++            }
++            Err(err) => {
++                return Err(VcpuArchError::SetOneReg(
++                    reg.id,
++                    format!("{:02x?}", reg.value),
++                    err,
++                ));
++            }
++        }
++    }
++
++    Ok(())
++}
++
++/// Extract VM-wide guest clock counter (`REG_TIMER_TIME`) for deferred clock restore.
++pub fn extract_timer_counters(regs: &Riscv64RegisterVec) -> Riscv64RegisterVec {
++    let counters = regs
++        .0
++        .iter()
++        .filter(|r| r.id == REG_TIMER_TIME)
++        .cloned()
++        .collect();
++    Riscv64RegisterVec(counters)
++}
++
++/// Restore deferred guest clock counter(s) onto a vCPU right before resuming.
++pub fn restore_timer_counters(
++    vcpu: &VcpuFd,
++    counters: &Riscv64RegisterVec,
++) -> Result<(), VcpuArchError> {
++    for reg in &counters.0 {
++        vcpu.set_one_reg(reg.id, &reg.value)
++            .map_err(|e| VcpuArchError::SetOneReg(reg.id, format!("{:02x?}", reg.value), e))?;
++    }
++    Ok(())
++}
++
++/// Probe ISA string, extensions, MMU type, timer frequency, and cache block sizes from KVM.
++pub fn probe_cpu_info(vcpu: &VcpuFd) -> Result<Riscv64CpuInfo, VcpuArchError> {
++    let timer_freq = get_one_reg_u64(vcpu, REG_TIMER_FREQ)? as u32;
++    let satp_mode = get_one_reg_u64(vcpu, REG_CONFIG_SATP_MODE).unwrap_or(9);
++    let mmu_type = match satp_mode {
++        8 => "riscv,sv39",
++        9 => "riscv,sv48",
++        10 => "riscv,sv57",
++        _ => "riscv,sv48",
++    };
++
++    let base_isa = get_one_reg_u64(vcpu, REG_CONFIG_ISA)?;
++    let mut isa_string = String::from("rv64");
++    let mut isa_extensions = Vec::new();
++    for ch in ['i', 'm', 'a', 'f', 'd', 'c', 'h'] {
++        let bit = (ch as u8 - b'a') as u64;
++        if (base_isa & (1u64 << bit)) != 0 {
++            isa_string.push(ch);
++            isa_extensions.push(ch.to_string());
++        }
++    }
++
++    for &(ext_id, ext_name) in ISA_EXT_TABLE {
++        if let Ok(val) = get_one_reg_u64(vcpu, isa_ext_single_reg_id(ext_id))
++            && val != 0
++        {
++            isa_string.push('_');
++            isa_string.push_str(ext_name);
++            isa_extensions.push(ext_name.to_string());
++        }
++    }
++
++    let cbom_block_size = get_one_reg_u64(vcpu, REG_CONFIG_ZICBOM_BLOCK_SIZE)
++        .ok()
++        .filter(|&v| v > 0)
++        .map(|v| v as u32);
++    let cboz_block_size = get_one_reg_u64(vcpu, REG_CONFIG_ZICBOZ_BLOCK_SIZE)
++        .ok()
++        .filter(|&v| v > 0)
++        .map(|v| v as u32);
++
++    Ok(Riscv64CpuInfo {
++        timer_freq,
++        mmu_type,
++        isa_string,
++        isa_extensions,
++        cbom_block_size,
++        cboz_block_size,
++    })
++}
+diff --git a/src/vmm/src/arch/riscv64/vcpu.rs b/src/vmm/src/arch/riscv64/vcpu.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..440b064887b49f696e2152feebb34892b878b308
+--- /dev/null
++++ b/src/vmm/src/arch/riscv64/vcpu.rs
+@@ -0,0 +1,213 @@
++// Copyright 2025 Amazon.com, Inc. or its affiliates. All Rights Reserved.
++// SPDX-License-Identifier: Apache-2.0
++
++//! RISC-V 64-bit KVM vCPU configuration, exit handling, and state serialization.
++
++use std::fmt::Debug;
++use std::sync::Arc;
++
++use kvm_bindings::{KVM_MP_STATE_RUNNABLE, KVM_MP_STATE_STOPPED, kvm_mp_state};
++use kvm_ioctls::{VcpuExit, VcpuFd};
++use serde::{Deserialize, Serialize};
++
++use super::get_fdt_addr;
++use super::regs::{
++    REG_CORE_A0, REG_CORE_A1, REG_CORE_PC, Riscv64CpuInfo, Riscv64RegisterVec,
++    extract_timer_counters, probe_cpu_info, restore_registers, restore_timer_counters,
++    save_registers, set_one_reg_u64,
++};
++use crate::arch::EntryPoint;
++use crate::arch::riscv64::kvm::OptionalCapabilities;
++use crate::cpu_config::templates::CpuConfiguration;
++use crate::logger::{IncMetric, METRICS, error, warn};
++use crate::vcpu::{VcpuConfig, VcpuError};
++use crate::vstate::bus::Bus;
++use crate::vstate::memory::{Address, GuestMemoryMmap};
++use crate::vstate::vcpu::VcpuEmulation;
++use crate::vstate::vm::KvmVm;
++
++/// Errors thrown while interacting with riscv64 vCPU registers or MP state.
++#[derive(Debug, PartialEq, Eq, thiserror::Error, displaydoc::Display)]
++pub enum VcpuArchError {
++    /// Failed to get register {0:#x}: {1}
++    GetOneReg(u64, kvm_ioctls::Error),
++    /// Failed to set register {0:#x} to value {1}: {2}
++    SetOneReg(u64, String, kvm_ioctls::Error),
++    /// Failed to retrieve list of registers: {0}
++    GetRegList(kvm_ioctls::Error),
++    /// Failed to get multiprocessor state: {0}
++    GetMp(kvm_ioctls::Error),
++    /// Failed to set multiprocessor state: {0}
++    SetMp(kvm_ioctls::Error),
++}
++
++/// Errors associated with the wrappers over KVM ioctls for riscv64 vCPUs.
++#[derive(Debug, PartialEq, Eq, thiserror::Error, displaydoc::Display)]
++pub enum KvmVcpuError {
++    /// Error configuring the vcpu registers: {0}
++    ConfigureRegisters(VcpuArchError),
++    /// Error creating vcpu: {0}
++    CreateVcpu(kvm_ioctls::Error),
++    /// Failed to dump CPU configuration: {0}
++    DumpCpuConfig(VcpuArchError),
++    /// Error initializing the vcpu: {0}
++    Init(kvm_ioctls::Error),
++    /// Failed to restore the state of the vcpu: {0}
++    RestoreState(VcpuArchError),
++    /// Failed to restore guest counters: {0}
++    RestoreCounters(VcpuArchError),
++    /// Failed to save the state of the vcpu: {0}
++    SaveState(VcpuArchError),
++}
++
++/// Error type for [`KvmVcpu::configure`].
++pub type KvmVcpuConfigureError = KvmVcpuError;
++
++/// What a paused vCPU needs to restore its guest clock.
++pub type ClockRestore = Riscv64RegisterVec;
++
++/// What a vCPU reports once its guest clock is restored.
++pub type ClockRestored = ();
++
++/// Vcpu peripherals accessible during exit emulation.
++#[derive(Default, Debug)]
++pub struct Peripherals {
++    /// MMIO bus.
++    pub mmio_bus: Option<Arc<Bus>>,
++}
++
++impl Peripherals {
++    /// Runs architecture-specific KVM exit emulation for riscv64.
++    pub fn run_arch_emulation(&self, exit: VcpuExit) -> Result<VcpuEmulation, VcpuError> {
++        METRICS.vcpu.failures.inc();
++        error!("Unexpected exit reason on riscv64 vcpu run: {:?}", exit);
++        Err(VcpuError::UnhandledKvmExit(format!("{:?}", exit)))
++    }
++}
++
++/// Wrapper over KVM vCPU file descriptor for riscv64.
++#[derive(Debug)]
++pub struct KvmVcpu {
++    /// Index of vCPU (also used as RISC-V hart ID).
++    pub index: u8,
++    /// KVM file descriptor for a vCPU.
++    pub fd: VcpuFd,
++    /// Vcpu peripherals (MMIO bus).
++    pub peripherals: Peripherals,
++}
++
++/// Per-vCPU state wrapper.
++pub type PerVcpuState = VcpuState;
++
++impl KvmVcpu {
++    /// Constructs a new KVM vCPU with the given `index` (hart ID).
++    pub fn new(index: u8, vm: &KvmVm) -> Result<Self, KvmVcpuError> {
++        let kvm_vcpu = vm
++            .fd()
++            .create_vcpu(index.into())
++            .map_err(KvmVcpuError::CreateVcpu)?;
++
++        Ok(Self {
++            index,
++            fd: kvm_vcpu,
++            peripherals: Peripherals::default(),
++        })
++    }
++
++    /// Probes KVM-exposed CPU ISA, MMU, and timer info for FDT generation.
++    pub fn probe_cpu_info(&self) -> Result<Riscv64CpuInfo, VcpuArchError> {
++        probe_cpu_info(&self.fd)
++    }
++
++    /// Configures boot registers for this riscv64 vCPU.
++    pub fn configure(
++        &mut self,
++        guest_mem: &GuestMemoryMmap,
++        kernel_load_addr: EntryPoint,
++        _vcpu_config: &VcpuConfig,
++        _optional_capabilities: &OptionalCapabilities,
++    ) -> Result<(), KvmVcpuError> {
++        if self.index == 0 {
++            let fdt_addr = get_fdt_addr(guest_mem);
++            set_one_reg_u64(
++                &self.fd,
++                REG_CORE_PC,
++                kernel_load_addr.entry_addr.raw_value(),
++            )
++            .map_err(KvmVcpuError::ConfigureRegisters)?;
++            set_one_reg_u64(&self.fd, REG_CORE_A0, u64::from(self.index))
++                .map_err(KvmVcpuError::ConfigureRegisters)?;
++            set_one_reg_u64(&self.fd, REG_CORE_A1, fdt_addr)
++                .map_err(KvmVcpuError::ConfigureRegisters)?;
++            self.set_mpstate(kvm_mp_state {
++                mp_state: KVM_MP_STATE_RUNNABLE,
++            })
++            .map_err(KvmVcpuError::ConfigureRegisters)?;
++        } else {
++            self.set_mpstate(kvm_mp_state {
++                mp_state: KVM_MP_STATE_STOPPED,
++            })
++            .map_err(KvmVcpuError::ConfigureRegisters)?;
++        }
++        Ok(())
++    }
++
++    /// Reads the multiprocessor state of this vCPU.
++    pub fn get_mpstate(&self) -> Result<kvm_mp_state, VcpuArchError> {
++        self.fd.get_mp_state().map_err(VcpuArchError::GetMp)
++    }
++
++    /// Sets the multiprocessor state of this vCPU.
++    pub fn set_mpstate(&self, mp_state: kvm_mp_state) -> Result<(), VcpuArchError> {
++        self.fd.set_mp_state(mp_state).map_err(VcpuArchError::SetMp)
++    }
++
++    /// Save the complete KVM internal state (`mp_state` + all `ONE_REG` registers).
++    pub fn save_state(&self) -> Result<VcpuState, KvmVcpuError> {
++        let mp_state = self.get_mpstate().map_err(KvmVcpuError::SaveState)?;
++        let regs = save_registers(&self.fd).map_err(KvmVcpuError::SaveState)?;
++        Ok(VcpuState {
++            hart_id: u64::from(self.index),
++            mp_state,
++            regs,
++        })
++    }
++
++    /// Restore the complete KVM internal state (`ONE_REG` registers, then `mp_state`).
++    pub fn restore_state(&mut self, state: &VcpuState) -> Result<(), KvmVcpuError> {
++        restore_registers(&self.fd, &state.regs).map_err(KvmVcpuError::RestoreState)?;
++        self.set_mpstate(state.mp_state)
++            .map_err(KvmVcpuError::RestoreState)?;
++        Ok(())
++    }
++
++    /// Restore deferred guest clock counter registers right before resuming a paused snapshot.
++    pub fn restore_clock(&self, counters: &ClockRestore) -> Result<ClockRestored, KvmVcpuError> {
++        restore_timer_counters(&self.fd, counters).map_err(KvmVcpuError::RestoreCounters)?;
++        Ok(())
++    }
++
++    /// Dumps CPU configuration.
++    pub fn dump_cpu_config(&self) -> Result<CpuConfiguration, KvmVcpuError> {
++        warn!("dump_cpu_config on riscv64 returning default CpuConfiguration");
++        Ok(CpuConfiguration {})
++    }
++}
++
++/// Structure holding VCPU state for riscv64 snapshot/restore.
++#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
++pub struct VcpuState {
++    /// Hart ID of this vCPU.
++    pub hart_id: u64,
++    /// Multiprocessor state (`RUNNABLE` / `STOPPED`).
++    pub mp_state: kvm_mp_state,
++    /// Saved RISC-V `ONE_REG` register values.
++    pub regs: Riscv64RegisterVec,
++}
++
++impl VcpuState {
++    /// Returns counter/timer registers (`REG_TIMER_TIME`) for deferred clock restore.
++    pub fn counters(&self) -> ClockRestore {
++        extract_timer_counters(&self.regs)
++    }
++}
+diff --git a/src/vmm/src/arch/riscv64/vm.rs b/src/vmm/src/arch/riscv64/vm.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..002a6bd860056aebb2b9e0ca1f5612f1ab4e0f1c
+--- /dev/null
++++ b/src/vmm/src/arch/riscv64/vm.rs
+@@ -0,0 +1,178 @@
++// Copyright 2025 Amazon.com, Inc. or its affiliates. All Rights Reserved.
++// SPDX-License-Identifier: Apache-2.0
++
++//! RISC-V 64-bit KVM VM wrapper managing AIA irqchip and VM state.
++
++use std::sync::{Mutex, OnceLock};
++
++use serde::{Deserialize, Serialize};
++
++use crate::VmmError;
++use crate::arch::riscv64::aia::regs::AiaState;
++use crate::arch::riscv64::aia::{AiaDevice, AiaError, create_aia};
++use crate::arch::riscv64::regs::Riscv64RegisterVec;
++use crate::arch::riscv64::vcpu::VcpuState;
++use crate::snapshot::Persist;
++use crate::vstate::kvm::Kvm;
++use crate::vstate::memory::{GuestMemoryExtension, GuestMemoryState};
++use crate::vstate::resources::{ResourceAllocator, ResourceAllocatorState};
++use crate::vstate::vm::{VmCommon, VmError};
++
++/// Structure representing the current configuration and state of a riscv64 KVM VM.
++#[derive(Debug)]
++pub struct KvmVm {
++    /// Architecture-independent KVM VM fields.
++    pub common: VmCommon,
++    /// In-kernel RISC-V AIA interrupt controller handle.
++    irqchip_handle: OnceLock<AiaDevice>,
++    /// Deferred guest clock counters for snapshot restore.
++    deferred_counters: Mutex<Option<Riscv64RegisterVec>>,
++}
++
++/// Error type for [`KvmVm`] methods on riscv64.
++#[derive(Debug, thiserror::Error, displaydoc::Display)]
++pub enum KvmVmError {
++    /// Failed to create RISC-V AIA irqchip: {0}
++    VmCreateAia(AiaError),
++    /// Failed to save RISC-V AIA state: {0}
++    SaveAia(AiaError),
++    /// Failed to restore RISC-V AIA state: {0}
++    RestoreAia(AiaError),
++    /// Failed to restore resource allocator: {0}
++    ResourceAllocator(#[from] vm_allocator::Error),
++}
++
++impl KvmVm {
++    /// Create a new `KvmVm` struct for riscv64.
++    pub fn new(kvm: Kvm) -> Result<KvmVm, VmError> {
++        let common = Self::create_common(kvm)?;
++        Ok(KvmVm {
++            common,
++            irqchip_handle: OnceLock::new(),
++            deferred_counters: Mutex::new(None),
++        })
++    }
++
++    /// Pre-vCPU creation setup.
++    pub fn arch_pre_create_vcpus(&self, _: u8) -> Result<(), KvmVmError> {
++        Ok(())
++    }
++
++    /// Post-vCPU creation setup: initialize in-kernel RISC-V AIA after all vCPUs exist.
++    pub fn arch_post_create_vcpus(&self, nr_vcpus: u8) -> Result<(), KvmVmError> {
++        self.setup_irqchip(nr_vcpus)
++    }
++
++    /// Creates and initializes the RISC-V AIA irqchip (APLIC + IMSIC).
++    pub fn setup_irqchip(&self, vcpu_count: u8) -> Result<(), KvmVmError> {
++        let aia = create_aia(self.fd(), u64::from(vcpu_count)).map_err(KvmVmError::VmCreateAia)?;
++        self.irqchip_handle.set(aia).expect("AIA irqchip already set");
++        Ok(())
++    }
++
++    /// Gets a reference to the AIA irqchip of the VM.
++    pub fn get_irqchip(&self) -> &AiaDevice {
++        self.irqchip_handle.get().expect("AIA irqchip not set")
++    }
++
++    /// Saves and returns the KVM VM state.
++    pub fn save_state(&self) -> Result<VmState, KvmVmError> {
++        Ok(VmState {
++            memory: self.common.guest_memory.describe(),
++            aia: self
++                .get_irqchip()
++                .save_device()
++                .map_err(KvmVmError::SaveAia)?,
++            resource_allocator: self.resource_allocator().save(),
++        })
++    }
++
++    /// Restores the KVM VM state.
++    pub fn restore_state(&self, state: &VmState) -> Result<(), KvmVmError> {
++        self.get_irqchip()
++            .restore_device(&state.aia)
++            .map_err(KvmVmError::RestoreAia)?;
++        *self.resource_allocator() = ResourceAllocator::restore((), &state.resource_allocator)?;
++        Ok(())
++    }
++
++    pub(crate) fn defer_clock_restore(&self, _: &VmState, vcpu_states: &[VcpuState]) {
++        if let Some(vcpu0) = vcpu_states.first() {
++            *self.deferred_counters.lock().expect("Poisoned lock") = Some(vcpu0.counters());
++        }
++    }
++
++    pub(crate) fn write_deferred_clocks_to_kvm(&self) -> Result<(), VmmError> {
++        let mut deferred = self.deferred_counters.lock().expect("Poisoned lock");
++        let Some(counters) = deferred.as_ref() else {
++            return Ok(());
++        };
++        self.vcpus_handles()
++            .first_mut()
++            .ok_or(VmmError::VcpuMessage)?
++            .restore_clock(counters.clone())?;
++        *deferred = None;
++        Ok(())
++    }
++
++    pub(crate) fn copy_deferred_clocks_to_snapshot(
++        &self,
++        _: &mut VmState,
++        vcpu_states: &mut [VcpuState],
++    ) {
++        let deferred = self.deferred_counters.lock().expect("Poisoned lock");
++        let Some(saved_counters) = deferred.as_ref() else {
++            return;
++        };
++        for vcpu_state in vcpu_states.iter_mut() {
++            for saved in &saved_counters.0 {
++                if let Some(existing) = vcpu_state.regs.0.iter_mut().find(|r| r.id == saved.id) {
++                    existing.value.clone_from(&saved.value);
++                }
++            }
++        }
++    }
++}
++
++/// Structure holding riscv64 VM state for snapshot/restore.
++#[derive(Debug, Default, Serialize, Deserialize)]
++pub struct VmState {
++    /// Guest memory state.
++    pub memory: GuestMemoryState,
++    /// RISC-V AIA state.
++    pub aia: AiaState,
++    /// Resource allocator state.
++    pub resource_allocator: ResourceAllocatorState,
++}
++
++/// Pulses a RISC-V APLIC wired interrupt source (`level=1` then `level=0`) via `KVM_IRQ_LINE`.
++///
++/// On Linux 6.12 RISC-V KVM, `kvm_arch_set_irq_inatomic()` handles `KVM_IRQ_ROUTING_IRQCHIP`
++/// with `level=1` only and never schedules `irqfd_inject()` to drop the line back to `0`.
++/// Because `kvm_riscv_aia_aplic_inject()` requires `APLIC_IRQ_STATE_INPUT == 0` to detect
++/// rising edges, subsequent `KVM_IRQFD` edge triggers are silently dropped. Pulsing via
++/// `KVM_IRQ_LINE` explicitly transitions `0 -> 1 -> 0` and works on unmodified Linux 6.12+ hosts.
++pub fn pulse_irq_line(vm_fd: &std::os::fd::OwnedFd, gsi: u32) -> std::io::Result<()> {
++    use std::os::fd::AsRawFd;
++    use kvm_bindings::{KVMIO, kvm_irq_level};
++    use vmm_sys_util::ioctl::ioctl_with_ref;
++    use vmm_sys_util::ioctl_iow_nr;
++
++    ioctl_iow_nr!(KVM_IRQ_LINE, KVMIO, 0x61, kvm_irq_level);
++
++    let mut level = kvm_irq_level::default();
++    level.__bindgen_anon_1.irq = gsi;
++    level.level = 1;
++    // SAFETY: `vm_fd` is a valid KVM VM fd and `level` matches `struct kvm_irq_level`.
++    let rc = unsafe { ioctl_with_ref(&vm_fd.as_raw_fd(), KVM_IRQ_LINE(), &level) };
++    if rc < 0 {
++        return Err(std::io::Error::last_os_error());
++    }
++    level.level = 0;
++    // SAFETY: Same valid KVM VM fd and struct.
++    let rc = unsafe { ioctl_with_ref(&vm_fd.as_raw_fd(), KVM_IRQ_LINE(), &level) };
++    if rc < 0 {
++        return Err(std::io::Error::last_os_error());
++    }
++    Ok(())
++}
+diff --git a/src/vmm/src/builder.rs b/src/vmm/src/builder.rs
+index fe0837adde43683ab2aa3fe41a3f337d47efc3ea..b6cc802824f2127cae911ac139c724d503e2f088 100644
+--- a/src/vmm/src/builder.rs
++++ b/src/vmm/src/builder.rs
+@@ -354,6 +354,15 @@ pub fn build_microvm_for_boot(
+         vm_resources.serial_rate_limiter(),
+     )?;
+ 
++    #[cfg(target_arch = "riscv64")]
++    device_manager.attach_legacy_devices_riscv64(
++        &kvm_vm,
++        event_manager,
++        &mut boot_cmdline,
++        vm_resources.serial_out_path.as_ref(),
++        vm_resources.serial_rate_limiter(),
++    )?;
++
+     device_manager.attach_root_ports(&kvm_vm)?;
+ 
+     device_manager.attach_vmgenid_device(&kvm_vm)?;
+@@ -646,6 +655,14 @@ pub fn build_microvm_from_snapshot(
+     #[cfg(target_arch = "x86_64")]
+     kvm_vm.restore_state(&microvm_state.vm_state, clock_realtime)?;
+ 
++    #[cfg(target_arch = "riscv64")]
++    {
++        if clock_realtime {
++            return Err(BuildMicrovmFromSnapshotError::UnsupportedClockRealtime);
++        }
++        kvm_vm.restore_state(&microvm_state.vm_state)?;
++    }
++
+     // KVM runs the guest clocks from the moment they are restored. Unless the microVM is resumed
+     // right away, or is asked to catch up with real time, restore them again on resume.
+     if defer_clocks {
+diff --git a/src/vmm/src/cpu_config/mod.rs b/src/vmm/src/cpu_config/mod.rs
+index 4c7404a14d3a36439436f47bdc4d66a1530261dc..ba7a93e446a53e0ea836ed15dd1c209c94ba2d30 100644
+--- a/src/vmm/src/cpu_config/mod.rs
++++ b/src/vmm/src/cpu_config/mod.rs
+@@ -14,5 +14,9 @@ pub mod x86_64;
+ #[cfg(target_arch = "aarch64")]
+ pub mod aarch64;
+ 
++/// Module containing type implementations needed for riscv64 CPU configuration
++#[cfg(target_arch = "riscv64")]
++pub mod riscv64;
++
+ #[cfg(test)]
+ pub(crate) mod test_utils;
+diff --git a/src/vmm/src/cpu_config/riscv64/custom_cpu_template.rs b/src/vmm/src/cpu_config/riscv64/custom_cpu_template.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..7f74021db1292f42e6c8fc0198570733a8418f6b
+--- /dev/null
++++ b/src/vmm/src/cpu_config/riscv64/custom_cpu_template.rs
+@@ -0,0 +1,40 @@
++// Copyright 2025 Amazon.com, Inc. or its affiliates. All Rights Reserved.
++// SPDX-License-Identifier: Apache-2.0
++
++use std::borrow::Cow;
++
++use serde::{Deserialize, Serialize};
++
++use crate::cpu_config::templates::{
++    CpuTemplateType, GetCpuTemplate, GetCpuTemplateError, KvmCapability, StaticCpuTemplate,
++};
++
++impl GetCpuTemplate for Option<CpuTemplateType> {
++    fn get_cpu_template(&self) -> Result<Cow<'_, CustomCpuTemplate>, GetCpuTemplateError> {
++        match self {
++            Some(template_type) => match template_type {
++                CpuTemplateType::Custom(template) => Ok(Cow::Borrowed(template)),
++                CpuTemplateType::Static(StaticCpuTemplate::None) => {
++                    Ok(Cow::Owned(CustomCpuTemplate::default()))
++                }
++            },
++            None => Ok(Cow::Owned(CustomCpuTemplate::default())),
++        }
++    }
++}
++
++/// Wrapper type containing riscv64 CPU config modifiers.
++#[derive(Debug, Default, Clone, Eq, PartialEq, Serialize, Deserialize)]
++#[serde(deny_unknown_fields)]
++pub struct CustomCpuTemplate {
++    /// Additional kvm capabilities to check before configuring vcpus.
++    #[serde(default)]
++    pub kvm_capabilities: Vec<KvmCapability>,
++}
++
++impl CustomCpuTemplate {
++    /// Validate the correctness of the template.
++    pub fn validate(&self) -> Result<(), serde_json::Error> {
++        Ok(())
++    }
++}
+diff --git a/src/vmm/src/cpu_config/riscv64/mod.rs b/src/vmm/src/cpu_config/riscv64/mod.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..ea5491049e5324cc379f567726ad237d4319e7b1
+--- /dev/null
++++ b/src/vmm/src/cpu_config/riscv64/mod.rs
+@@ -0,0 +1,45 @@
++// Copyright 2025 Amazon.com, Inc. or its affiliates. All Rights Reserved.
++// SPDX-License-Identifier: Apache-2.0
++
++/// Module for custom CPU templates on riscv64.
++pub mod custom_cpu_template;
++/// Module for static CPU templates on riscv64.
++pub mod static_cpu_templates;
++
++use super::templates::CustomCpuTemplate;
++use crate::Vcpu;
++use crate::arch::riscv64::vcpu::VcpuArchError;
++use crate::vstate::vcpu::KvmVcpuError;
++
++/// Errors thrown while configuring templates on riscv64.
++#[derive(Debug, PartialEq, Eq, thiserror::Error, displaydoc::Display)]
++pub enum CpuConfigurationError {
++    /// Error initializing the vcpu: {0}
++    VcpuInit(#[from] KvmVcpuError),
++    /// Error reading vcpu registers: {0}
++    VcpuGetRegs(#[from] VcpuArchError),
++}
++
++/// CPU configuration for riscv64.
++#[derive(Debug, Default, Clone, PartialEq, Eq)]
++pub struct CpuConfiguration {}
++
++impl CpuConfiguration {
++    /// Create new CpuConfiguration.
++    pub fn new(
++        _cpu_template: &CustomCpuTemplate,
++        _vcpus: &mut [Vcpu],
++    ) -> Result<Self, CpuConfigurationError> {
++        Ok(CpuConfiguration {})
++    }
++
++    /// Creates new guest CPU config based on the provided template.
++    pub fn apply_template(self, _template: &CustomCpuTemplate) -> Self {
++        self
++    }
++
++    /// Returns ids of registers that are changed by this template.
++    pub fn register_ids(&self) -> Vec<u64> {
++        Vec::new()
++    }
++}
+diff --git a/src/vmm/src/cpu_config/riscv64/static_cpu_templates.rs b/src/vmm/src/cpu_config/riscv64/static_cpu_templates.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..88c0cf38fba3ed35db74f9644ca46eb07557dff4
+--- /dev/null
++++ b/src/vmm/src/cpu_config/riscv64/static_cpu_templates.rs
+@@ -0,0 +1,27 @@
++// Copyright 2025 Amazon.com, Inc. or its affiliates. All Rights Reserved.
++// SPDX-License-Identifier: Apache-2.0
++
++use serde::{Deserialize, Serialize};
++
++/// Templates available for configuring the supported RISC-V CPU types.
++#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
++pub enum StaticCpuTemplate {
++    /// No CPU template is used.
++    #[default]
++    None,
++}
++
++impl StaticCpuTemplate {
++    /// Check if no template specified.
++    pub fn is_none(&self) -> bool {
++        self == &StaticCpuTemplate::None
++    }
++}
++
++impl std::fmt::Display for StaticCpuTemplate {
++    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
++        match self {
++            StaticCpuTemplate::None => write!(f, "None"),
++        }
++    }
++}
+diff --git a/src/vmm/src/cpu_config/templates.rs b/src/vmm/src/cpu_config/templates.rs
+index bc558a457e4a415986cb45f8471b1f3b3ee3e73b..761080b1e35a1a1d536207075e7b297cc0d59733 100644
+--- a/src/vmm/src/cpu_config/templates.rs
++++ b/src/vmm/src/cpu_config/templates.rs
+@@ -19,6 +19,15 @@ mod common_types {
+     };
+ }
+ 
++#[cfg(target_arch = "riscv64")]
++mod common_types {
++    pub use crate::cpu_config::riscv64::custom_cpu_template::CustomCpuTemplate;
++    pub use crate::cpu_config::riscv64::static_cpu_templates::StaticCpuTemplate;
++    pub use crate::cpu_config::riscv64::{
++        CpuConfiguration, CpuConfigurationError as GuestConfigError,
++    };
++}
++
+ use std::borrow::Cow;
+ use std::fmt::Debug;
+ 
+diff --git a/src/vmm/src/device_manager/mmio.rs b/src/vmm/src/device_manager/mmio.rs
+index f7c4dbff992e165938e30f271276530b989bb338..4209040ee98e673065e09905d9fe7d9825623360 100644
+--- a/src/vmm/src/device_manager/mmio.rs
++++ b/src/vmm/src/device_manager/mmio.rs
+@@ -19,10 +19,14 @@ use vm_allocator::AllocPolicy;
+ 
+ use crate::EventManager;
+ use crate::arch::BOOT_DEVICE_MEM_START;
++#[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
++use crate::arch::SERIAL_MEM_START;
+ #[cfg(target_arch = "aarch64")]
+-use crate::arch::{GPIO_PL061_MEM_START, RTC_MEM_START, SERIAL_MEM_START};
++use crate::arch::{GPIO_PL061_MEM_START, RTC_MEM_START};
++#[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
++use crate::devices::legacy::SerialDevice;
+ #[cfg(target_arch = "aarch64")]
+-use crate::devices::legacy::{PL061Device, RTCDevice, SerialDevice};
++use crate::devices::legacy::{PL061Device, RTCDevice};
+ use crate::devices::pseudo::BootTimer;
+ use crate::devices::virtio::device::{VirtioDevice, VirtioDeviceId, VirtioDeviceType};
+ use crate::devices::virtio::transport::mmio::{IrqTrigger, MmioTransport};
+@@ -223,6 +227,9 @@ impl MMIOVirtioDevices {
+                     .register_ioevent(queue_evt, &io_addr, u32::try_from(i).unwrap())
+                     .map_err(MmioError::RegisterIoEvent)?;
+             }
++            #[cfg(target_arch = "riscv64")]
++            mmio_device.interrupt.attach_riscv_irq(vm.fd(), gsi).map_err(|e| MmioError::RegisterIrqFd(kvm_ioctls::Error::new(e.raw_os_error().unwrap_or(libc::EINVAL))))?;
++            #[cfg(not(target_arch = "riscv64"))]
+             vm.register_irq(&mmio_device.interrupt.irq_evt, gsi)
+                 .map_err(MmioError::RegisterIrqFd)?;
+         }
+@@ -350,7 +357,7 @@ impl MMIOVirtioDevices {
+         Ok(())
+     }
+ 
+-    #[cfg(target_arch = "aarch64")]
++    #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+     pub fn virtio_device_info(&self) -> Vec<&MMIODeviceInfo> {
+         let mut device_info = Vec::new();
+         for dev in self.virtio_devices.values() {
+@@ -367,8 +374,8 @@ pub struct MMIOPlatformDevices {
+     #[cfg(target_arch = "aarch64")]
+     /// Real-Time clock on Aarch64 platforms
+     pub(crate) rtc: Option<MMIODevice<RTCDevice>>,
+-    #[cfg(target_arch = "aarch64")]
+-    /// Serial device on Aarch64 platforms
++    #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
++    /// Serial device on Aarch64/RISC-V platforms
+     pub(crate) serial: Option<MMIODevice<SerialDevice>>,
+     #[cfg(target_arch = "aarch64")]
+     /// PL061 GPIO controller on Aarch64 platforms
+@@ -410,7 +417,7 @@ impl MMIOPlatformDevices {
+         Ok(())
+     }
+ 
+-    #[cfg(target_arch = "aarch64")]
++    #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+     /// Register an early console at the specified MMIO configuration if given as parameter,
+     /// otherwise allocate a new MMIO resources for it.
+     pub fn register_mmio_serial(
+@@ -435,6 +442,19 @@ impl MMIOPlatformDevices {
+             }
+         };
+ 
++        #[cfg(target_arch = "riscv64")]
++        serial
++            .lock()
++            .expect("Poisoned lock")
++            .serial
++            .interrupt_evt()
++            .attach_riscv_irq(vm.fd(), device_info.gsi.unwrap())
++            .map_err(|e| {
++                MmioError::RegisterIrqFd(kvm_ioctls::Error::new(
++                    e.raw_os_error().unwrap_or(libc::EINVAL),
++                ))
++            })?;
++        #[cfg(not(target_arch = "riscv64"))]
+         vm.register_irq(
+             serial.lock().expect("Poisoned lock").serial.interrupt_evt(),
+             device_info.gsi.unwrap(),
+@@ -457,7 +477,7 @@ impl MMIOPlatformDevices {
+         Ok(())
+     }
+ 
+-    #[cfg(target_arch = "aarch64")]
++    #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+     /// Append the registered early console to the kernel cmdline.
+     ///
+     /// This assumes that the device has been registered with the device manager.
+@@ -564,7 +584,7 @@ impl MMIOPlatformDevices {
+         self.rtc.as_ref().map(|device| &device.resources)
+     }
+ 
+-    #[cfg(target_arch = "aarch64")]
++    #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+     pub fn serial_device_info(&self) -> Option<&MMIODeviceInfo> {
+         self.serial.as_ref().map(|device| &device.resources)
+     }
+diff --git a/src/vmm/src/device_manager/mod.rs b/src/vmm/src/device_manager/mod.rs
+index cb8b65577c45b5a23a92c185d298d6f2442bee81..dfa962e2623b4cfa6331c51257bb09f85e6acbb1 100644
+--- a/src/vmm/src/device_manager/mod.rs
++++ b/src/vmm/src/device_manager/mod.rs
+@@ -104,10 +104,10 @@ pub enum AttachDeviceError {
+     Bus(#[from] BusError),
+     /// Error while registering ACPI with KVM: {0}
+     AttachAcpiDevice(#[from] ACPIDeviceError),
+-    #[cfg(target_arch = "aarch64")]
++    #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+     /// Cmdline error
+     Cmdline,
+-    #[cfg(target_arch = "aarch64")]
++    #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+     /// Error creating serial device: {0}
+     CreateSerial(#[from] std::io::Error),
+     #[cfg(target_arch = "aarch64")]
+@@ -185,7 +185,7 @@ impl DeviceManager {
+     }
+ 
+     fn serial_state(&self) -> Option<persist::SerialState> {
+-        #[cfg(target_arch = "aarch64")]
++        #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+         {
+             self.mmio_platform_devices.serial.as_ref().map(|device| {
+                 let locked = device.inner.lock().expect("Poisoned lock");
+@@ -375,7 +375,7 @@ impl DeviceManager {
+         self.acpi_devices.append_aml_bytes(dsdt_data)
+     }
+ 
+-    #[cfg(target_arch = "aarch64")]
++    #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+     pub(crate) fn mmio_virtio_devices(&self) -> Option<&MMIOVirtioDevices> {
+         match &self.virtio_devices {
+             VirtioDevices::Mmio(mmio_devices) => Some(mmio_devices),
+@@ -413,6 +413,38 @@ impl DeviceManager {
+         }
+     }
+ 
++    #[cfg(target_arch = "riscv64")]
++    pub(crate) fn attach_legacy_devices_riscv64(
++        &mut self,
++        vm: &KvmVm,
++        event_manager: &mut EventManager,
++        cmdline: &mut Cmdline,
++        serial_out_path: Option<&PathBuf>,
++        serial_rate_limiter: Option<TokenBucket>,
++    ) -> Result<(), AttachDeviceError> {
++        let cmdline_str = cmdline
++            .as_cstring()
++            .map_err(|_| AttachDeviceError::Cmdline)?
++            .into_string()
++            .map_err(|_| AttachDeviceError::Cmdline)?;
++
++        if cmdline_str.contains("console=") {
++            let serial = Self::setup_serial_device(
++                event_manager,
++                serial_out_path,
++                None,
++                serial_rate_limiter,
++            )?;
++            self.mmio_platform_devices
++                .register_mmio_serial(vm, serial, None)?;
++            if !cmdline_str.contains("earlycon=") {
++                self.mmio_platform_devices
++                    .add_mmio_serial_to_cmdline(cmdline)?;
++            }
++        }
++        Ok(())
++    }
++
+     #[cfg(target_arch = "aarch64")]
+     pub(crate) fn attach_legacy_devices_aarch64(
+         &mut self,
+@@ -912,7 +944,7 @@ pub enum DevicePersistError {
+     PciDeviceManager(#[from] PciManagerError),
+     /// Bus error: {0}
+     Bus(#[from] BusError),
+-    #[cfg(target_arch = "aarch64")]
++    #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+     /// Legacy: {0}
+     Legacy(#[from] std::io::Error),
+     #[cfg(target_arch = "aarch64")]
+diff --git a/src/vmm/src/device_manager/persist.rs b/src/vmm/src/device_manager/persist.rs
+index 008b13fc04efb832e2ff129575b2099d82aab6f8..b6ae5d92ba472b3aeaff4625d624b8a18b63b0d7 100644
+--- a/src/vmm/src/device_manager/persist.rs
++++ b/src/vmm/src/device_manager/persist.rs
+@@ -204,7 +204,7 @@ pub struct ACPIDeviceManagerState {
+ /// Holds the states of the non-virtio (platform) devices connected over the MMIO transport.
+ #[derive(Default, Debug, Clone, Serialize, Deserialize)]
+ pub struct MMIOPlatformDevicesState {
+-    #[cfg(target_arch = "aarch64")]
++    #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+     /// State of the serial device in MMIO space.
+     pub serial: Option<MMIODeviceInfo>,
+     #[cfg(target_arch = "aarch64")]
+@@ -255,7 +255,7 @@ impl<'a> Persist<'a> for MMIOPlatformDevices {
+ 
+     fn save(&self) -> Self::State {
+         MMIOPlatformDevicesState {
+-            #[cfg(target_arch = "aarch64")]
++            #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+             serial: self.serial.as_ref().map(|device| device.resources),
+             #[cfg(target_arch = "aarch64")]
+             rtc: self.rtc.as_ref().map(|device| device.resources),
+@@ -270,16 +270,15 @@ impl<'a> Persist<'a> for MMIOPlatformDevices {
+     }
+ 
+     #[allow(unused_variables)]
+-    #[cfg_attr(not(target_arch = "aarch64"), allow(unused_mut))]
++    #[cfg_attr(not(any(target_arch = "aarch64", target_arch = "riscv64")), allow(unused_mut))]
+     fn restore(
+         constructor_args: Self::ConstructorArgs,
+         state: &Self::State,
+     ) -> Result<Self, Self::Error> {
+         let mut platform_devices = MMIOPlatformDevices::new();
+ 
+-        #[cfg(target_arch = "aarch64")]
+-        {
+-            if let Some(device_info) = state.serial {
++        #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
++        if let Some(device_info) = state.serial {
+                 let serial_state = constructor_args.serial_state.map(Into::into);
+                 let serial = crate::DeviceManager::setup_serial_device(
+                     constructor_args.event_manager,
+@@ -288,13 +287,15 @@ impl<'a> Persist<'a> for MMIOPlatformDevices {
+                     constructor_args.vm_resources.serial_rate_limiter(),
+                 )?;
+ 
+-                platform_devices.register_mmio_serial(
+-                    constructor_args.vm,
+-                    serial,
+-                    Some(device_info),
+-                )?;
+-            }
++            platform_devices.register_mmio_serial(
++                constructor_args.vm,
++                serial,
++                Some(device_info),
++            )?;
++        }
+ 
++        #[cfg(target_arch = "aarch64")]
++        {
+             if let Some(device_info) = state.rtc {
+                 let rtc = Arc::new(Mutex::new(RTCDevice::new()));
+                 platform_devices.register_mmio_rtc(constructor_args.vm, rtc, Some(device_info))?;
+diff --git a/src/vmm/src/devices/legacy/mod.rs b/src/vmm/src/devices/legacy/mod.rs
+index 76239d2f9cee836abd2c44280496c500fb012c1a..6b60f092372def6e61ff4775ec58e7c989a62ca3 100644
+--- a/src/vmm/src/devices/legacy/mod.rs
++++ b/src/vmm/src/devices/legacy/mod.rs
+@@ -32,37 +32,63 @@ pub use self::serial::{SerialDevice, SerialEventsWrapper, SerialWrapper};
+ ///
+ /// The trigger is used for handling events in the legacy devices.
+ #[derive(Debug)]
+-pub struct EventFdTrigger(EventFd);
++pub struct EventFdTrigger {
++    evt: EventFd,
++    #[cfg(target_arch = "riscv64")]
++    irq_pulse: std::sync::Arc<std::sync::OnceLock<(std::os::fd::OwnedFd, u32)>>,
++}
+ 
+ impl Trigger for EventFdTrigger {
+     type E = io::Error;
+ 
+     fn trigger(&self) -> io::Result<()> {
+-        self.write(1)
++        #[cfg(target_arch = "riscv64")]
++        if let Some((vm_fd, gsi)) = self.irq_pulse.get() {
++            return crate::arch::riscv64::vm::pulse_irq_line(vm_fd, *gsi);
++        }
++        self.evt.write(1)
+     }
+ }
+ 
+ impl Deref for EventFdTrigger {
+     type Target = EventFd;
+     fn deref(&self) -> &Self::Target {
+-        &self.0
++        &self.evt
+     }
+ }
+ 
+ impl EventFdTrigger {
+     /// Clone an `EventFdTrigger`.
+     pub fn try_clone(&self) -> io::Result<Self> {
+-        Ok(EventFdTrigger((**self).try_clone()?))
++        Ok(EventFdTrigger {
++            evt: self.evt.try_clone()?,
++            #[cfg(target_arch = "riscv64")]
++            irq_pulse: self.irq_pulse.clone(),
++        })
+     }
+ 
+     /// Create an `EventFdTrigger`.
+     pub fn new(evt: EventFd) -> Self {
+-        Self(evt)
++        Self {
++            evt,
++            #[cfg(target_arch = "riscv64")]
++            irq_pulse: std::sync::Arc::new(std::sync::OnceLock::new()),
++        }
++    }
++
++    /// Bind a KVM VM fd and APLIC GSI for direct edge-pulsing on riscv64.
++    #[cfg(target_arch = "riscv64")]
++    pub fn attach_riscv_irq(&self, vm_fd: &kvm_ioctls::VmFd, gsi: u32) -> io::Result<()> {
++        use std::os::fd::{AsRawFd, BorrowedFd};
++        // SAFETY: `vm_fd` is a valid live KVM VM file descriptor.
++        let cloned = unsafe { BorrowedFd::borrow_raw(vm_fd.as_raw_fd()) }.try_clone_to_owned()?;
++        let _ = self.irq_pulse.set((cloned, gsi));
++        Ok(())
+     }
+ 
+     /// Get the associated event fd out of an `EventFdTrigger`.
+     pub fn get_event(&self) -> EventFd {
+-        self.0.try_clone().unwrap()
++        self.evt.try_clone().unwrap()
+     }
+ }
+ 
+diff --git a/src/vmm/src/devices/pci/pci_segment.rs b/src/vmm/src/devices/pci/pci_segment.rs
+index bbf0ce599f8e92d5ca7479adfef4f6ca8ce41820..d14d3a5235a0b0f225f92c8cf4754f0a5a8a45bd 100644
+--- a/src/vmm/src/devices/pci/pci_segment.rs
++++ b/src/vmm/src/devices/pci/pci_segment.rs
+@@ -161,7 +161,7 @@ impl PciSegment {
+         Ok(segment)
+     }
+ 
+-    #[cfg(target_arch = "aarch64")]
++    #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+     pub(crate) fn new(
+         id: u16,
+         vm: &Arc<KvmVm>,
+diff --git a/src/vmm/src/devices/virtio/transport/mmio.rs b/src/vmm/src/devices/virtio/transport/mmio.rs
+index 0514d83507d8e65b7ca1aee9180b2afcb2121cb9..b25a398482b0fcae772690b639af57047c94c35a 100644
+--- a/src/vmm/src/devices/virtio/transport/mmio.rs
++++ b/src/vmm/src/devices/virtio/transport/mmio.rs
+@@ -398,6 +398,8 @@ impl From<VirtioInterruptType> for IrqType {
+ pub struct IrqTrigger {
+     pub(crate) irq_status: Arc<AtomicU32>,
+     pub(crate) irq_evt: EventFd,
++    #[cfg(target_arch = "riscv64")]
++    pub(crate) irq_pulse: std::sync::OnceLock<(std::os::fd::OwnedFd, u32)>,
+ }
+ 
+ impl Default for IrqTrigger {
+@@ -464,9 +466,20 @@ impl IrqTrigger {
+             irq_status: Arc::new(AtomicU32::new(0)),
+             irq_evt: EventFd::new(libc::EFD_NONBLOCK)
+                 .expect("Could not create EventFd for IrqTrigger"),
++            #[cfg(target_arch = "riscv64")]
++            irq_pulse: std::sync::OnceLock::new(),
+         }
+     }
+ 
++    #[cfg(target_arch = "riscv64")]
++    pub fn attach_riscv_irq(&self, vm_fd: &kvm_ioctls::VmFd, gsi: u32) -> std::io::Result<()> {
++        use std::os::fd::{AsRawFd, BorrowedFd};
++        // SAFETY: `vm_fd` is a valid live KVM VM file descriptor.
++        let cloned = unsafe { BorrowedFd::borrow_raw(vm_fd.as_raw_fd()) }.try_clone_to_owned()?;
++        let _ = self.irq_pulse.set((cloned, gsi));
++        Ok(())
++    }
++
+     fn trigger_irq(&self, irq_type: IrqType) -> Result<(), InterruptError> {
+         let irq = match irq_type {
+             IrqType::Config => VIRTIO_MMIO_INT_CONFIG,
+@@ -474,6 +487,15 @@ impl IrqTrigger {
+         };
+         self.irq_status.fetch_or(irq, Ordering::SeqCst);
+ 
++        #[cfg(target_arch = "riscv64")]
++        if let Some((vm_fd, gsi)) = self.irq_pulse.get() {
++            crate::arch::riscv64::vm::pulse_irq_line(vm_fd, *gsi).map_err(|err| {
++                error!("Failed to pulse riscv64 irq line {gsi}: {:?}", err);
++                err
++            })?;
++            return Ok(());
++        }
++
+         self.irq_evt.write(1).map_err(|err| {
+             error!("Failed to send irq to the guest: {:?}", err);
+             err
+diff --git a/src/vmm/src/lib.rs b/src/vmm/src/lib.rs
+index 0b087ece4faa7276b973ae1756a16d66d01268b3..14c8453c33dc42e172e01caa06e2eca792425cc0 100644
+--- a/src/vmm/src/lib.rs
++++ b/src/vmm/src/lib.rs
+@@ -227,7 +227,7 @@ pub const HTTP_MAX_PAYLOAD_SIZE: usize = 51200;
+ /// have permissions to open the KVM fd).
+ #[derive(Debug, thiserror::Error, displaydoc::Display)]
+ pub enum VmmError {
+-    #[cfg(target_arch = "aarch64")]
++    #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+     /// Invalid command line error.
+     Cmdline,
+     /// Device manager error: {0}
+@@ -566,6 +566,11 @@ impl Vmm {
+                 .map_err(VmmError::I8042Error)
+         }
+ 
++        #[cfg(target_arch = "riscv64")]
++        {
++            Err(VmmError::NotSupported)
++        }
++
+         #[cfg(target_arch = "aarch64")]
+         {
+             let gpio = self
+@@ -605,7 +610,7 @@ impl Vmm {
+         let mut vcpu_states = kvm_vm.save_vcpu_states()?;
+         let kvm_state = kvm_vm.kvm().save_state();
+         let mut vm_state = {
+-            #[cfg(target_arch = "x86_64")]
++            #[cfg(any(target_arch = "x86_64", target_arch = "riscv64"))]
+             {
+                 kvm_vm
+                     .save_state()
+diff --git a/src/vmm/src/nitro_enclave/eif.rs b/src/vmm/src/nitro_enclave/eif.rs
+index 9d8e6a0731f24408dde0915083ab49534ba1ee76..c2db5801a95adb7263cfccdd0d3f56db819aa253 100644
+--- a/src/vmm/src/nitro_enclave/eif.rs
++++ b/src/vmm/src/nitro_enclave/eif.rs
+@@ -50,6 +50,8 @@ pub const EIF_HDR_FLAG_PCIE_VIRTIO: u16 = 1 << 9;
+ const EIF_ARCH_FLAG: u16 = 1;
+ #[cfg(target_arch = "x86_64")]
+ const EIF_ARCH_FLAG: u16 = 0;
++#[cfg(target_arch = "riscv64")]
++const EIF_ARCH_FLAG: u16 = 2;
+ 
+ /// Maximum number of sections in the fixed-size header arrays.
+ const MAX_NUM_SECTIONS: usize = 32;
+diff --git a/src/vmm/src/nitro_enclave/enclave_vm.rs b/src/vmm/src/nitro_enclave/enclave_vm.rs
+index 68c50db8da177ca519d49634d455e32f9d5335ee..5da88df21ae0bc7ef3c09bfe3d0e0ee0e606d72e 100644
+--- a/src/vmm/src/nitro_enclave/enclave_vm.rs
++++ b/src/vmm/src/nitro_enclave/enclave_vm.rs
+@@ -157,7 +157,7 @@ impl EnclaveVm {
+      */
+ 
+     /// Start of low enclave RAM.
+-    #[cfg(target_arch = "aarch64")]
++    #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+     pub const ENCLAVE_RAM_BASE: u64 = 0x4000_0000;
+     /// Start of low enclave RAM.
+     #[cfg(target_arch = "x86_64")]
+@@ -171,7 +171,7 @@ impl EnclaveVm {
+     const LOW_RAM_MAX_SIZE: usize = (Self::PCIE_MMIO_BASE - Self::ENCLAVE_RAM_BASE) as usize;
+ 
+     /// Start of high RAM above the PCI MMIO window.
+-    #[cfg(target_arch = "aarch64")]
++    #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+     const HIGH_RAM_BASE: u64 = 0x4_0000_0000;
+     /// Start of high RAM above the PCI MMIO window.
+     #[cfg(target_arch = "x86_64")]
+diff --git a/src/vmm/src/snapshot/mod.rs b/src/vmm/src/snapshot/mod.rs
+index ece9be0ba14dd648e33b52b6130abe80afdf8351..2144fde1e4418e74b6c70e84382743d56e660e06 100644
+--- a/src/vmm/src/snapshot/mod.rs
++++ b/src/vmm/src/snapshot/mod.rs
+@@ -43,6 +43,9 @@ const SNAPSHOT_MAGIC_ID: u64 = 0x0710_1984_8664_0000u64;
+ #[cfg(target_arch = "aarch64")]
+ const SNAPSHOT_MAGIC_ID: u64 = 0x0710_1984_AAAA_0000u64;
+ 
++#[cfg(target_arch = "riscv64")]
++const SNAPSHOT_MAGIC_ID: u64 = 0x0710_1984_5256_0000u64;
++
+ /// Maximum size in bytes for snapshot deserialization to prevent DOS attacks.
+ /// Snapshots contain VM state which can be large, but we set a reasonable upper bound.
+ /// This limit is 10MB which should be sufficient for any legitimate snapshot.
+diff --git a/src/vmm/src/test_utils/mock_resources/mod.rs b/src/vmm/src/test_utils/mock_resources/mod.rs
+index f8485bf967846bb3294205c7a75917e286864abf..4c7731b6083dc14ba602362ec69b0ee7a3f616ba 100644
+--- a/src/vmm/src/test_utils/mock_resources/mod.rs
++++ b/src/vmm/src/test_utils/mock_resources/mod.rs
+@@ -12,11 +12,11 @@ use crate::vmm_config::machine_config::{MachineConfig, MachineConfigUpdate};
+ pub const DEFAULT_BOOT_ARGS: &str = "reboot=k panic=1 pci=off";
+ #[cfg(target_arch = "x86_64")]
+ pub const DEFAULT_KERNEL_IMAGE: &str = "test_elf.bin";
+-#[cfg(target_arch = "aarch64")]
++#[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+ pub const DEFAULT_KERNEL_IMAGE: &str = "test_pe.bin";
+ #[cfg(target_arch = "x86_64")]
+ pub const NOISY_KERNEL_IMAGE: &str = "test_noisy_elf.bin";
+-#[cfg(target_arch = "aarch64")]
++#[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+ pub const NOISY_KERNEL_IMAGE: &str = "test_pe.bin";
+ 
+ pub fn kernel_image_path(kernel_image: Option<&str>) -> String {
+diff --git a/src/vmm/src/test_utils/mod.rs b/src/vmm/src/test_utils/mod.rs
+index 065d6b5c9b3fe80f95bf650375e551bf3c064c6b..9988a1e0d9d33f146bcc6443c31c71fe17f38362 100644
+--- a/src/vmm/src/test_utils/mod.rs
++++ b/src/vmm/src/test_utils/mod.rs
+@@ -91,7 +91,7 @@ pub fn create_vmm(
+     let empty_seccomp_filters = get_empty_filters();
+ 
+     let boot_source_cfg = MockBootSourceConfig::new().with_default_boot_args();
+-    #[cfg(target_arch = "aarch64")]
++    #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+     let boot_source_cfg: BootSourceConfig = boot_source_cfg.into();
+     #[cfg(target_arch = "x86_64")]
+     let boot_source_cfg: BootSourceConfig = match _kernel_image {
+diff --git a/src/vmm/src/vmm_config/machine_config.rs b/src/vmm/src/vmm_config/machine_config.rs
+index 7e61dd201d59566bd8cc2216d4e749ac6db068e0..1d8de32b494c52fe7811f92e2cc7037fa7a60d58 100644
+--- a/src/vmm/src/vmm_config/machine_config.rs
++++ b/src/vmm/src/vmm_config/machine_config.rs
+@@ -32,7 +32,7 @@ pub enum MachineConfigError {
+     /// Invalid queue count {1} for device {0}; cannot exceed the configured vCPU count {2}.
+     InvalidQueueCount(String, u16, u16),
+     /// Enabling simultaneous multithreading is not supported on aarch64.
+-    #[cfg(target_arch = "aarch64")]
++    #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+     SmtNotSupported,
+     /// Could not determine host kernel version when checking hugetlbfs compatibility
+     KernelVersion,
+@@ -305,7 +305,7 @@ impl MachineConfig {
+ 
+         let smt = update.smt.unwrap_or(self.smt);
+ 
+-        #[cfg(target_arch = "aarch64")]
++        #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+         if smt {
+             return Err(MachineConfigError::SmtNotSupported);
+         }
+diff --git a/src/vmm/src/vstate/vm.rs b/src/vmm/src/vstate/vm.rs
+index 72af2bdd71ea37519c25edae24c5f7bf56c9cda2..18f4c51aa4c92179507f7b4fb2a05a6a594c0b9f 100644
+--- a/src/vmm/src/vstate/vm.rs
++++ b/src/vmm/src/vstate/vm.rs
+@@ -765,7 +765,7 @@ impl KvmVm {
+         {
+             entry.u.irqchip.irqchip = KVM_IRQCHIP_IOAPIC;
+         }
+-        #[cfg(target_arch = "aarch64")]
++        #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+         {
+             entry.u.irqchip.irqchip = 0;
+         }
