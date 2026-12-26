@@ -1,0 +1,1085 @@
+[
+  {
+    "backend": "deltabox",
+    "mode": "guest rl batched_fork fork_n + child inherited-memory read",
+    "forks": 1,
+    "success": true,
+    "success_count": 1,
+    "child_count": 1,
+    "children": [
+      125
+    ],
+    "fork_wall_ms": 127.5855,
+    "batch_dispatch_ms": 2.8221,
+    "batch_await_ms": 95.2058,
+    "wait_stopped_ms": 29.0961,
+    "verify_wall_ms": 3947.7269,
+    "ready_e2e_ms": 4075.3172,
+    "child_touch_summary": {
+      "n": 1,
+      "mean_ms": 3847.4072,
+      "median_ms": 3847.4072,
+      "p95_ms": 3847.4072,
+      "min_ms": 3847.4072,
+      "max_ms": 3847.4072
+    },
+    "child_results": [
+      {
+        "pid": 125,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 3847.4072
+      }
+    ],
+    "source_prepare": {
+      "ok": true,
+      "ms": 9609.5764,
+      "donor_ready": {
+        "pid": 124,
+        "mem_mib": 64,
+        "pages": 16384,
+        "checksum": 2088960,
+        "touch_ms": 7237.9136
+      }
+    }
+  },
+  {
+    "backend": "deltabox",
+    "mode": "guest rl batched_fork fork_n + child inherited-memory read",
+    "forks": 4,
+    "success": true,
+    "success_count": 4,
+    "child_count": 4,
+    "children": [
+      126,
+      127,
+      128,
+      129
+    ],
+    "fork_wall_ms": 255.9524,
+    "batch_dispatch_ms": 2.6231,
+    "batch_await_ms": 252.1398,
+    "wait_stopped_ms": 0.9137,
+    "verify_wall_ms": 4854.4893,
+    "ready_e2e_ms": 5110.4485,
+    "child_touch_summary": {
+      "n": 4,
+      "mean_ms": 4520.698525,
+      "median_ms": 4532.24365,
+      "p95_ms": 4628.5183,
+      "min_ms": 4234.5538,
+      "max_ms": 4783.753
+    },
+    "child_results": [
+      {
+        "pid": 129,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 4234.5538
+      },
+      {
+        "pid": 128,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 4435.969
+      },
+      {
+        "pid": 127,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 4628.5183
+      },
+      {
+        "pid": 126,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 4783.753
+      }
+    ],
+    "source_prepare": {
+      "ok": true,
+      "ms": 9609.5764,
+      "donor_ready": {
+        "pid": 124,
+        "mem_mib": 64,
+        "pages": 16384,
+        "checksum": 2088960,
+        "touch_ms": 7237.9136
+      }
+    }
+  },
+  {
+    "backend": "deltabox",
+    "mode": "guest rl batched_fork fork_n + child inherited-memory read",
+    "forks": 16,
+    "success": true,
+    "success_count": 16,
+    "child_count": 16,
+    "children": [
+      130,
+      131,
+      132,
+      133,
+      134,
+      135,
+      136,
+      137,
+      138,
+      139,
+      140,
+      141,
+      142,
+      143,
+      144,
+      145
+    ],
+    "fork_wall_ms": 1690.3245,
+    "batch_dispatch_ms": 2.8634,
+    "batch_await_ms": 1685.1111,
+    "wait_stopped_ms": 1.9678,
+    "verify_wall_ms": 17641.0357,
+    "ready_e2e_ms": 19331.3622,
+    "child_touch_summary": {
+      "n": 16,
+      "mean_ms": 16892.851775,
+      "median_ms": 16854.646200000003,
+      "p95_ms": 17212.5612,
+      "min_ms": 16436.1863,
+      "max_ms": 17410.359
+    },
+    "child_results": [
+      {
+        "pid": 139,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 16436.1863
+      },
+      {
+        "pid": 135,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 16521.5651
+      },
+      {
+        "pid": 132,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 16618.4911
+      },
+      {
+        "pid": 133,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 16690.2262
+      },
+      {
+        "pid": 136,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 16720.457
+      },
+      {
+        "pid": 143,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 16623.5791
+      },
+      {
+        "pid": 138,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 16764.4624
+      },
+      {
+        "pid": 130,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 16944.83
+      },
+      {
+        "pid": 144,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 16751.7213
+      },
+      {
+        "pid": 131,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 17212.5612
+      },
+      {
+        "pid": 134,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 17130.0349
+      },
+      {
+        "pid": 140,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 17103.5922
+      },
+      {
+        "pid": 141,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 17102.8766
+      },
+      {
+        "pid": 142,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 17114.4812
+      },
+      {
+        "pid": 137,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 17140.2048
+      },
+      {
+        "pid": 145,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 17410.359
+      }
+    ],
+    "source_prepare": {
+      "ok": true,
+      "ms": 9609.5764,
+      "donor_ready": {
+        "pid": 124,
+        "mem_mib": 64,
+        "pages": 16384,
+        "checksum": 2088960,
+        "touch_ms": 7237.9136
+      }
+    }
+  },
+  {
+    "backend": "deltabox",
+    "mode": "guest rl batched_fork fork_n + child inherited-memory read",
+    "forks": 64,
+    "success": true,
+    "success_count": 64,
+    "child_count": 64,
+    "children": [
+      147,
+      148,
+      149,
+      150,
+      151,
+      152,
+      153,
+      154,
+      155,
+      156,
+      157,
+      158,
+      159,
+      160,
+      161,
+      162,
+      163,
+      164,
+      165,
+      166,
+      167,
+      168,
+      169,
+      170,
+      171,
+      172,
+      173,
+      174,
+      175,
+      176,
+      177,
+      178,
+      179,
+      180,
+      181,
+      182,
+      183,
+      184,
+      185,
+      186,
+      187,
+      188,
+      189,
+      190,
+      191,
+      192,
+      193,
+      194,
+      195,
+      196,
+      197,
+      198,
+      199,
+      200,
+      201,
+      202,
+      203,
+      204,
+      205,
+      206,
+      207,
+      208,
+      209,
+      210
+    ],
+    "fork_wall_ms": 175273.5702,
+    "batch_dispatch_ms": 1.8111,
+    "batch_await_ms": 175246.1739,
+    "wait_stopped_ms": 25.3349,
+    "verify_wall_ms": 68183.8759,
+    "ready_e2e_ms": 243457.4483,
+    "child_touch_summary": {
+      "n": 64,
+      "mean_ms": 63024.147334375,
+      "median_ms": 63678.22305,
+      "p95_ms": 65158.2948,
+      "min_ms": 58691.9414,
+      "max_ms": 65694.5778
+    },
+    "child_results": [
+      {
+        "pid": 149,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 58691.9414
+      },
+      {
+        "pid": 151,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 59110.1128
+      },
+      {
+        "pid": 154,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 59114.9664
+      },
+      {
+        "pid": 153,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 59306.7522
+      },
+      {
+        "pid": 165,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 59284.5275
+      },
+      {
+        "pid": 169,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 59265.6477
+      },
+      {
+        "pid": 173,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 59049.6195
+      },
+      {
+        "pid": 178,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 58855.3132
+      },
+      {
+        "pid": 186,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 58765.4658
+      },
+      {
+        "pid": 172,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 59743.2665
+      },
+      {
+        "pid": 180,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 59386.9157
+      },
+      {
+        "pid": 175,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 59969.5015
+      },
+      {
+        "pid": 194,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 59091.9685
+      },
+      {
+        "pid": 201,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 59075.5558
+      },
+      {
+        "pid": 152,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 63181.9724
+      },
+      {
+        "pid": 160,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 63445.5493
+      },
+      {
+        "pid": 195,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 61292.8374
+      },
+      {
+        "pid": 166,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 63160.5329
+      },
+      {
+        "pid": 158,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 64235.135
+      },
+      {
+        "pid": 177,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 62953.2415
+      },
+      {
+        "pid": 168,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 63685.4572
+      },
+      {
+        "pid": 148,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 65139.5916
+      },
+      {
+        "pid": 164,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 64119.2249
+      },
+      {
+        "pid": 147,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 65304.3569
+      },
+      {
+        "pid": 170,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 63883.064
+      },
+      {
+        "pid": 179,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 63119.9954
+      },
+      {
+        "pid": 150,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 65163.6039
+      },
+      {
+        "pid": 157,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 64815.6153
+      },
+      {
+        "pid": 156,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 65144.5564
+      },
+      {
+        "pid": 155,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 65092.9722
+      },
+      {
+        "pid": 183,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 63464.3738
+      },
+      {
+        "pid": 163,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 64768.2687
+      },
+      {
+        "pid": 159,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 65158.2948
+      },
+      {
+        "pid": 192,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 62882.6061
+      },
+      {
+        "pid": 162,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 64940.4927
+      },
+      {
+        "pid": 198,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 62710.9037
+      },
+      {
+        "pid": 199,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 62921.363
+      },
+      {
+        "pid": 171,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 64872.7521
+      },
+      {
+        "pid": 200,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 62928.6635
+      },
+      {
+        "pid": 206,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 62471.3925
+      },
+      {
+        "pid": 174,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 64727.9216
+      },
+      {
+        "pid": 161,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 65694.5778
+      },
+      {
+        "pid": 167,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 65421.5495
+      },
+      {
+        "pid": 182,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 64574.6386
+      },
+      {
+        "pid": 189,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 64351.4745
+      },
+      {
+        "pid": 205,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 62956.2942
+      },
+      {
+        "pid": 210,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 62635.439
+      },
+      {
+        "pid": 176,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 65137.0723
+      },
+      {
+        "pid": 197,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 63841.9057
+      },
+      {
+        "pid": 188,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 64578.3455
+      },
+      {
+        "pid": 191,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 64419.5413
+      },
+      {
+        "pid": 185,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 64743.2193
+      },
+      {
+        "pid": 190,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 64390.994
+      },
+      {
+        "pid": 181,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 65039.4917
+      },
+      {
+        "pid": 184,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 65061.7494
+      },
+      {
+        "pid": 203,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 63670.9889
+      },
+      {
+        "pid": 202,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 63909.3233
+      },
+      {
+        "pid": 187,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 64903.9929
+      },
+      {
+        "pid": 209,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 63355.7142
+      },
+      {
+        "pid": 193,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 64813.4093
+      },
+      {
+        "pid": 208,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 63564.7983
+      },
+      {
+        "pid": 204,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 63862.0626
+      },
+      {
+        "pid": 207,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 63658.7406
+      },
+      {
+        "pid": 196,
+        "ok": true,
+        "errors": 0,
+        "pages": 16384,
+        "touch_mode": "read",
+        "checksum_read": 2088960,
+        "checksum_after_write": null,
+        "touch_ms": 64663.8132
+      }
+    ],
+    "source_prepare": {
+      "ok": true,
+      "ms": 9609.5764,
+      "donor_ready": {
+        "pid": 124,
+        "mem_mib": 64,
+        "pages": 16384,
+        "checksum": 2088960,
+        "touch_ms": 7237.9136
+      }
+    }
+  }
+]

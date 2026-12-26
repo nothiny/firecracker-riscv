@@ -1,0 +1,55 @@
+{
+  "ok": true,
+  "worker_sockets": 0,
+  "init_reply": "mock-reply seq=1 echo=init-step",
+  "rounds": [
+    {
+      "pid": 108,
+      "mode": "normal",
+      "latency_ms": 167.326,
+      "ok": true,
+      "reply": {
+        "ok": true,
+        "content": "mock-reply seq=2 echo=branch-1-action",
+        "usage": {
+          "total_tokens": 16
+        },
+        "finish_reason": "stop"
+      }
+    },
+    {
+      "pid": 110,
+      "mode": "normal",
+      "latency_ms": 120.0315,
+      "ok": true,
+      "reply": {
+        "ok": true,
+        "content": "mock-reply seq=3 echo=branch-2-action",
+        "usage": {
+          "total_tokens": 16
+        },
+        "finish_reason": "stop"
+      }
+    },
+    {
+      "pid": 112,
+      "mode": "stale_epoch",
+      "ok": true,
+      "dropped_stale": true
+    },
+    {
+      "pid": 114,
+      "mode": "normal",
+      "latency_ms": 156.9256,
+      "ok": true,
+      "reply": {
+        "ok": true,
+        "content": "mock-reply seq=4 echo=branch-3-post-epoch-bump",
+        "usage": {
+          "total_tokens": 16
+        },
+        "finish_reason": "stop"
+      }
+    }
+  ]
+}
