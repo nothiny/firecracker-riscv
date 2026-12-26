@@ -174,7 +174,7 @@ if [ -d /repo ]; then
   gcc -O2 -Wall -o /app/ovl_ioctl_bench /repo/ae/vendor/d-overlayfs/agentfs/ovl_ioctl_bench.c
   gcc -O2 -Wall -o /app/bystander_test /repo/ae/vendor/d-overlayfs/agentfs/bystander_test.c
   cp /app/ovl_ioctl /usr/local/bin/ovl_ioctl
-ln -sf /usr/local/bin/busybox /usr/sbin/pivot_root
+  ln -sf /usr/local/bin/busybox /usr/sbin/pivot_root
 fi
 
 echo "[provision] Cleaning apt caches..."
@@ -207,8 +207,8 @@ fakeroot bash -euo pipefail -c "
   cp \"$BUILD/provision.sh\" \"$STAGE/root/provision.sh\"
   chmod 755 \"$STAGE/root/provision.sh\"
   echo deltabox-rv > \"$STAGE/etc/hostname\"
-  printf 127.0.0.1 localhost deltabox-rvn > \"$STAGE/etc/hosts\"
-  printf nameserver 10.0.2.3n > \"$STAGE/etc/resolv.conf\"
+  echo \"127.0.0.1 localhost deltabox-rv\" > \"$STAGE/etc/hosts\"
+  echo \"nameserver 10.0.2.3\" > \"$STAGE/etc/resolv.conf\"
   ln -sf /proc/self/mounts \"$STAGE/etc/mtab\"
   if [ -f \"$REF_TAR\" ]; then
     tar -xzf \"$REF_TAR\" -C \"$STAGE/repo\"
@@ -240,5 +240,16 @@ if ! grep -q "=== DELTABOX_PROVISION_RC=0 ===" "$BUILD/provision.log"; then
   echo "ERROR: Provisioning failed! See $BUILD/provision.log" >&2
   exit 1
 fi
+
+echo "=== Applying CRIU 4.3.1 riscv64 64-bit PAGE_MASK fix & ext4 fsck ==="
+if [ -f "$DB_DIR/scripts/patch_criu_riscv64_pagemask.py" ]; then
+  /usr/sbin/debugfs -R "dump /usr/sbin/criu $BUILD/criu.orig" "$ROOTFS" >/dev/null
+  python3 "$DB_DIR/scripts/patch_criu_riscv64_pagemask.py" "$BUILD/criu.orig" "$BUILD/criu.patched"
+  /usr/sbin/debugfs -w -R "rm /usr/sbin/criu" -R "write $BUILD/criu.patched /usr/sbin/criu" -R "set_inode_field /usr/sbin/criu mode 0100755" "$ROOTFS" >/dev/null
+  rm -f "$BUILD/criu.orig" "$BUILD/criu.patched"
+  /usr/sbin/e2fsck -fy "$ROOTFS" >/dev/null 2>&1 || true
+  /usr/sbin/e2fsck -fn "$ROOTFS"
+fi
+
 echo "=== DeltaBox Debian Sid riscv64 Rootfs & XFS Volume Ready! ==="
 ls -lh "$ROOTFS" "$XFS_IMG"
