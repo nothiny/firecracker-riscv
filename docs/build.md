@@ -1,6 +1,6 @@
-# 多平台快速构建与环境配置指南
+# 多平台构建与环境配置指南
 
-本仓库采用 **Monorepo（单仓库）** 结构：`firecracker/` 直接包含基于上游提交 `4c4355622379786165d92128ee3c452cc8362fd1` 的 RISC-V 移植源码、严格 seccomp 策略与 Rust 测试，无需额外维护或手动应用补丁。所有依赖工具和编译产物均存放在本地被 `.gitignore` 忽略的目录（`tools/`、`src-deps/`、`env/images/`、`guest/images/`、`*/target/`）中，整个构建过程无需 `sudo`。
+本仓库采用 **Monorepo（单仓库）** 结构：`firecracker/` 直接包含基于上游提交 `4c4355622379786165d92128ee3c452cc8362fd1` 的 RISC-V 移植源码、严格 seccomp 策略与 Rust 测试，无需手动应用补丁。所有依赖工具和编译产物均存放在本地被 `.gitignore` 忽略的目录（`tools/`、`src-deps/`、`env/images/`、`guest/images/`、`*/target/`）中，整个构建与验证过程无需 `sudo`。
 
 ---
 
@@ -8,13 +8,13 @@
 
 | 平台 | 运行模式 | 说明 |
 |---|---|---|
-| **x86_64 Linux / WSL2** | QEMU TCG 嵌套 RISC-V KVM | 完整支持 Phase 1–7 自动化回归、74 项 Rust KVM 测试、seccomp 探针、soak 与基准测试 |
+| **x86_64 Linux / WSL2** | QEMU TCG 嵌套 RISC-V KVM | 完整支持端到端回归测试、78 项 Rust/KVM 测试、seccomp 负例探针、长稳 soak 与基准测试 |
 | **原生 RISC-V 64 Linux** | 直接使用宿主机 `/dev/kvm` | 自动跳过 QEMU 和 Host 镜像，直接构建 `libseccomp`、Guest 镜像和原生 `firecracker` |
 | **macOS / ARM64 / 其他发行版** | `docker/Dockerfile`（`linux/amd64`） | 预装全部构建依赖、Rust 目标与 `uv`，挂载仓库即可开箱构建与测试 |
 
 ---
 
-## 1. 宿主机前置依赖（一步检查 / 安装）
+## 1. 宿主机前置依赖检查与安装
 
 在仓库根目录执行：
 
@@ -22,7 +22,7 @@
 # 查看当前平台缺失的依赖与对应发行版（Ubuntu/Debian、Fedora/RHEL、Arch）的安装命令
 ./scripts/bootstrap-host.sh --check
 
-# 或直接查看完整安装命令（不执行修改）
+# 或直接打印完整安装命令（不执行系统修改）
 ./scripts/bootstrap-host.sh --print-commands
 
 # 拥有 sudo/root 权限时一键安装系统包 + uv + Rust + riscv64 目标
@@ -39,7 +39,7 @@
 # 完整串行构建（默认 JOBS=16）
 ./scripts/build-all.sh
 
-# 运行 Phase 1-7 全量回归与 Rust/seccomp 校验（x86_64 QEMU 实验环境）
+# 运行全量端到端回归、Rust/KVM 测试与 seccomp 负例校验（x86_64 QEMU 实验环境）
 ./tests/run-all.sh
 ./tests/test-rust.sh
 ./tests/seccomp/test-default.sh
@@ -48,10 +48,10 @@
 常用参数与快捷用法：
 
 - `./scripts/build-all.sh --vmm-only`：仅增量重编 `kvm-check`、`minivmm` 和 `firecracker`（修改 Rust 代码后的最快迭代方式）。
-- `JOBS=8 ./scripts/build-all.sh`：限制单步并发编译线程数（默认 `16`）。
+- `JOBS=8 ./scripts/build-all.sh`：限制单步并发编译线程数（默认 `16`，所有重型构建均串行执行）。
 - `FORCE=1 ./scripts/build-all.sh`：在修改内核或根盘配方后强制重建镜像。
 - `./scripts/prepare-deps.sh --check` 与 `./scripts/prepare-firecracker.sh --check`：不触发下载，仅检查宿主机工具、本地源码缓存与 `firecracker/` 状态。
-- 切换到另一份克隆目录时，先执行 `unset FC_RV_ROOT`，以免沿用旧工作区环境变量。
+- 切换到另一份克隆目录时，先执行 `unset FC_RV_ROOT`，以免沿用旧工作区的环境变量。
 
 ---
 
@@ -89,11 +89,11 @@ docker run --rm -it --platform linux/amd64 -v "$PWD:/workspace" fc-riscv-dev
 
 ### 源码归档缓存（`src-deps/`）
 
-所有外部源码压缩包的固定版本、上游 URL 与 SHA-256 校验值记录在 [source-archives.sha256](../scripts/source-archives.sha256)。在网络受限机器上，可提前将压缩包按文件名放入 `src-deps/` 目录，脚本会直接校验并复用，不访问外网；校验不匹配时立即拒绝并保留原文件。
+所有外部源码压缩包的固定版本、上游 URL 与 SHA-256 校验值记录在 [`scripts/source-archives.sha256`](../scripts/source-archives.sha256)。在网络受限机器上，可提前将压缩包按文件名放入 `src-deps/` 目录，脚本会直接校验并复用而不访问外网；校验不匹配时立即拒绝并保留原文件。
 
 ### Cargo 离线 Vendor（不污染 Git 状态）
 
-仓库中的 `firecracker/.cargo/config.toml` 默认保持**在线模式**，新克隆机器直接从 crates.io 与 GitHub 拉取依赖。
+仓库中的 `firecracker/.cargo/config.toml` 默认保持**在线模式**，新克隆环境直接从 crates.io 与 GitHub 拉取依赖。
 
 若需要在离线或代理受限服务器上构建，可在有网机器先执行一次 `cd firecracker && cargo vendor vendor`，将生成的 `vendor/` 目录拷贝到目标机器，然后任选以下一种方式：
 

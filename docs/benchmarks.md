@@ -1,6 +1,6 @@
 # Firecracker on RISC-V 性能评测报告
 
-本报告基于统一口径的自动化评测脚本 [`tests/bench-riscv.sh`](../tests/bench-riscv.sh)（执行 [`tests/bench-autorun.sh`](../tests/bench-autorun.sh) 并由 [`tests/bench_summary.py`](../tests/bench_summary.py) 解析输出 `tests/bench-summary.json`）在最终构建的 `firecracker` release 二进制（含严格 RISC-V seccomp 策略与 ACPI 低端内存修复）上实测整理。
+本报告基于统一口径的自动化评测脚本 [`tests/bench-riscv.sh`](../tests/bench-riscv.sh)（执行 [`tests/bench-autorun.sh`](../tests/bench-autorun.sh) 并由 [`tests/bench_summary.py`](../tests/bench_summary.py) 解析输出 `tests/bench-summary.json`），在静态 musl release 版 `firecracker`（启用默认四线程严格 seccomp 策略）上实测整理。
 
 ---
 
@@ -24,7 +24,7 @@
 | 产物 | 体积 | 说明 |
 |---|---|---|
 | `firecracker` (`riscv64` 静态 musl) | **5.8 MiB** | 含 REST API、严格四线程 seccomp BPF、Virtio、SMP、Snapshot |
-| `minivmm` (`riscv64` 静态 musl) | **648 KiB** | 零外部依赖学习原型 VMM |
+| `minivmm` (`riscv64` 静态 musl) | **648 KiB** | 零外部依赖轻量原型 VMM |
 | `guest-Image` (`allnoconfig` 白名单) | **5.1 MiB** | 较常规 `defconfig` (~25 MiB) 缩减约 80% |
 | `guest-initramfs.cpio.gz` | **848 KiB** | 内存盘引导镜像 |
 | `guest-rootfs.ext4` | **64 MiB** | 可读写持久化根文件系统 |
