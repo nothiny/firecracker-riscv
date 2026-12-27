@@ -32,6 +32,8 @@ pub enum FdtError {
     CreateFdt(#[from] VmFdtError),
     /// Failure in writing FDT in memory: {0}
     WriteFdtToMemory(#[from] GuestMemoryError),
+    /// PCI transport is not supported in riscv64 FDT generation
+    UnsupportedPci,
 }
 
 /// Creates the Flattened Device Tree blob for a riscv64 microVM.
@@ -59,7 +61,14 @@ pub fn create_fdt(
     create_chosen_node(&mut fdt, cmdline, device_manager, initrd)?;
     create_memory_node(&mut fdt, guest_mem)?;
     create_cpu_nodes(&mut fdt, vcpu_count, cpu_info)?;
-    create_soc_node(&mut fdt, vcpu_count, device_manager, aia_device, imsic_phandle, aplic_phandle)?;
+    create_soc_node(
+        &mut fdt,
+        vcpu_count,
+        device_manager,
+        aia_device,
+        imsic_phandle,
+        aplic_phandle,
+    )?;
 
     fdt.end_node(root)?;
     Ok(fdt.finish()?)
@@ -75,7 +84,10 @@ fn create_chosen_node(
     fdt.property_string("bootargs", cmdline.to_str().unwrap_or(""))?;
 
     if let Some(serial_info) = device_manager.mmio_platform_devices.serial_device_info() {
-        fdt.property_string("stdout-path", &format!("/soc/serial@{:x}", serial_info.addr))?;
+        fdt.property_string(
+            "stdout-path",
+            &format!("/soc/serial@{:x}", serial_info.addr),
+        )?;
     }
 
     if let Some(initrd_config) = initrd {
@@ -226,6 +238,10 @@ fn create_soc_node(
         create_serial_node(fdt, serial_info, aplic_phandle)?;
     }
 
+    if device_manager.pci_devices().is_some() {
+        return Err(FdtError::UnsupportedPci);
+    }
+
     // Virtio-MMIO devices sorted by address
     if let Some(mmio_virtio_devices) = device_manager.mmio_virtio_devices() {
         let mut virtio_mmio = mmio_virtio_devices.virtio_device_info();
@@ -249,10 +265,7 @@ fn create_serial_node(
     fdt.property_array_u64("reg", &[dev_info.addr, dev_info.len])?;
     fdt.property_u32("clock-frequency", 3_686_400)?;
     fdt.property_u32("interrupt-parent", aplic_phandle)?;
-    fdt.property_array_u32(
-        "interrupts",
-        &[dev_info.gsi.unwrap(), IRQ_TYPE_EDGE_RISING],
-    )?;
+    fdt.property_array_u32("interrupts", &[dev_info.gsi.unwrap(), IRQ_TYPE_EDGE_RISING])?;
     fdt.end_node(serial)?;
     Ok(())
 }
@@ -267,10 +280,7 @@ fn create_virtio_node(
     fdt.property_string("compatible", "virtio,mmio")?;
     fdt.property_array_u64("reg", &[dev_info.addr, dev_info.len])?;
     fdt.property_u32("interrupt-parent", aplic_phandle)?;
-    fdt.property_array_u32(
-        "interrupts",
-        &[dev_info.gsi.unwrap(), IRQ_TYPE_EDGE_RISING],
-    )?;
+    fdt.property_array_u32("interrupts", &[dev_info.gsi.unwrap(), IRQ_TYPE_EDGE_RISING])?;
     fdt.end_node(node)?;
     Ok(())
 }

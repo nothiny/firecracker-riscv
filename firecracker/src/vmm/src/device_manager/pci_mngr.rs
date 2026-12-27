@@ -98,6 +98,9 @@ pub enum PciManagerError {
     VirtioPciDevice(#[from] VirtioPciDeviceError),
     /// KVM error: {0}
     Kvm(#[from] vmm_sys_util::errno::Error),
+    /// PCI transport is not supported on riscv64
+    #[cfg(target_arch = "riscv64")]
+    UnsupportedArch,
     /// Could not restore a PCIe root port: {0}
     RootPort(#[from] PciRootPortRestoreError),
     /// Could not create the hot-unplug completion channel: {0}

@@ -90,3 +90,12 @@ Phase 6 启用 4 核 SMP（`vcpu_count=4`）后，Guest 能成功拉起全部 4 
 
 1. **Virtio 块队列一致性校验**：在 `devices/virtio/block/virtio/{persist.rs,worker.rs}` 增加暂停前队列排空记录与恢复时 `used_ring` / `avail_ring` 索引一致性校验；损坏快照队列时 `PUT /snapshot/load` 立即返回 `HTTP 400` 拒绝恢复（已纳入 `tests/test-failures.sh` 的 `ring` 故障注入用例）。
 2. **RISC-V 默认严格 seccomp 策略**：补齐 `firecracker/resources/seccomp/riscv64gc-unknown-linux-musl.json`（覆盖 `vmm`、`api`、`vcpu`、`blk_worker` 四类线程，`default_action: "trap"` 拒绝未授权调用），在 `src/firecracker/build.rs` 强制校验非空规则且禁止静默回退 `unimplemented.json`；详见 [seccomp.md](seccomp.md)。
+
+---
+
+## 问题 8：静态审计加固（`pulse_irq_line` 并发互斥、PCI 显式拦截、FDT/initrd 边界与非 `Sstc` 提示）
+
+1. **多队列/并发 `KVM_IRQ_LINE (1 → 0)` 竞态修复**：`arch/riscv64/vm.rs` 引入 `RiscvIrqLine` 封装每 GSI 独立 `Mutex<()>`，串口（`EventFdTrigger`）与所有 Virtio-MMIO（`IrqTrigger`）统一通过 `RiscvIrqLine::pulse()` 原子串行化 `1 → 0` 电平脉冲，避免多队列 `virtio-blk` 或 `Vring` + `Config` 并发触发时被 `aia_aplic.c` 静默丢弃上升沿。
+2. **`--enable-pci` 显式拒绝**：`riscv64` FDT 当前仅支持 Virtio-MMIO，在 `DeviceManager::create_virtio_devices`（`PciManagerError::UnsupportedArch`）与 `arch/riscv64/fdt.rs`（`FdtError::UnsupportedPci`）显式拒绝 `pci_enabled=true`，避免设备在 Guest 中静默不可见。
+3. **FDT / initrd 内存边界与 `satp_mode` 保守回退**：在 `configure_system_for_boot` 中校验 `fdt_bytes.len() <= FDT_MAX_SIZE` 与最小 DRAM 空间，在 `builder.rs` 加载 initrd 前校验不与已加载内核重叠；`probe_cpu_info()` 在读取 `REG_CONFIG_SATP_MODE` 失败或未知时保守回退至 `"riscv,sv39"`。
+4. **非 `Sstc` 宿主机定时器恢复限制**：Linux 6.12 `vcpu_timer.c` 中写 `REG_TIMER_STATE=ON` 会在无 `Sstc` 的宿主机上立即以 `ncycles=1` 启动 `hrtimer`，快照恢复需运行在支持 `Sstc` 的 RISC-V 宿主机上；`restore_registers()` 检测到无 `Sstc` 时显式打印 `warn!` 提示。

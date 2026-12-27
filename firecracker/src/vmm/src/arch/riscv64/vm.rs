@@ -66,7 +66,9 @@ impl KvmVm {
     /// Creates and initializes the RISC-V AIA irqchip (APLIC + IMSIC).
     pub fn setup_irqchip(&self, vcpu_count: u8) -> Result<(), KvmVmError> {
         let aia = create_aia(self.fd(), u64::from(vcpu_count)).map_err(KvmVmError::VmCreateAia)?;
-        self.irqchip_handle.set(aia).expect("AIA irqchip already set");
+        self.irqchip_handle
+            .set(aia)
+            .expect("AIA irqchip already set");
         Ok(())
     }
 
@@ -145,6 +147,44 @@ pub struct VmState {
     pub resource_allocator: ResourceAllocatorState,
 }
 
+/// Synchronized handle for pulsing a RISC-V APLIC wired interrupt line (`level=1` then `level=0`).
+///
+/// Serializes concurrent callers targeting the same GSI (e.g. multi-queue Virtio block workers or
+/// concurrent vring + config interrupts) so a second thread cannot assert `level=1` before the
+/// first thread drops the line back to `level=0`, which would otherwise cause Linux 6.12's
+/// `kvm_riscv_aia_aplic_inject()` to silently drop the rising edge.
+#[derive(Debug)]
+pub struct RiscvIrqLine {
+    vm_fd: std::os::fd::OwnedFd,
+    gsi: u32,
+    lock: Mutex<()>,
+}
+
+impl RiscvIrqLine {
+    /// Clone the KVM VM fd and bind it to the given APLIC GSI for synchronized edge pulsing.
+    pub fn new(vm_fd: &kvm_ioctls::VmFd, gsi: u32) -> std::io::Result<Self> {
+        use std::os::fd::{AsRawFd, BorrowedFd};
+        // SAFETY: `vm_fd` is a valid live KVM VM file descriptor.
+        let cloned = unsafe { BorrowedFd::borrow_raw(vm_fd.as_raw_fd()) }.try_clone_to_owned()?;
+        Ok(Self {
+            vm_fd: cloned,
+            gsi,
+            lock: Mutex::new(()),
+        })
+    }
+
+    /// Return the APLIC GSI bound to this IRQ line.
+    pub fn gsi(&self) -> u32 {
+        self.gsi
+    }
+
+    /// Atomically pulse `level=1` followed by `level=0` on the bound APLIC GSI.
+    pub fn pulse(&self) -> std::io::Result<()> {
+        let _guard = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        pulse_irq_line(&self.vm_fd, self.gsi)
+    }
+}
+
 /// Pulses a RISC-V APLIC wired interrupt source (`level=1` then `level=0`) via `KVM_IRQ_LINE`.
 ///
 /// On Linux 6.12 RISC-V KVM, `kvm_arch_set_irq_inatomic()` handles `KVM_IRQ_ROUTING_IRQCHIP`
@@ -153,8 +193,8 @@ pub struct VmState {
 /// rising edges, subsequent `KVM_IRQFD` edge triggers are silently dropped. Pulsing via
 /// `KVM_IRQ_LINE` explicitly transitions `0 -> 1 -> 0` and works on unmodified Linux 6.12+ hosts.
 pub fn pulse_irq_line(vm_fd: &std::os::fd::OwnedFd, gsi: u32) -> std::io::Result<()> {
-    use std::os::fd::AsRawFd;
     use kvm_bindings::{KVMIO, kvm_irq_level};
+    use std::os::fd::AsRawFd;
     use vmm_sys_util::ioctl::ioctl_with_ref;
     use vmm_sys_util::ioctl_iow_nr;
 
@@ -175,4 +215,33 @@ pub fn pulse_irq_line(vm_fd: &std::os::fd::OwnedFd, gsi: u32) -> std::io::Result
         return Err(std::io::Error::last_os_error());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::arch::riscv64::layout::GSI_LEGACY_START;
+    use crate::vstate::vcpu::tests::setup_vcpu;
+
+    #[test]
+    fn test_riscv_irq_line_concurrent_pulses() {
+        let (vm, _vcpu) = setup_vcpu(0x4000);
+        let irq = Arc::new(RiscvIrqLine::new(vm.fd(), GSI_LEGACY_START).unwrap());
+        assert_eq!(irq.gsi(), GSI_LEGACY_START);
+
+        let mut threads = Vec::new();
+        for _ in 0..4 {
+            let irq = Arc::clone(&irq);
+            threads.push(std::thread::spawn(move || {
+                for _ in 0..32 {
+                    irq.pulse().unwrap();
+                }
+            }));
+        }
+        for handle in threads {
+            handle.join().unwrap();
+        }
+    }
 }

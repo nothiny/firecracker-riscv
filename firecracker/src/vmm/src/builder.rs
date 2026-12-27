@@ -262,6 +262,27 @@ pub fn build_microvm_for_boot(
 
     let guest_memory = kvm_vm.guest_memory();
     let entry_point = load_kernel(&boot_config.kernel_file, guest_memory)?;
+    #[cfg(target_arch = "riscv64")]
+    if let Some(initrd_file) = &boot_config.initrd_file {
+        let kernel_size = boot_config
+            .kernel_file
+            .metadata()
+            .map(|m| m.len())
+            .unwrap_or(0);
+        let kernel_end = entry_point
+            .entry_addr
+            .0
+            .saturating_add(kernel_size);
+        let initrd_size = u64_to_usize(
+            initrd_file
+                .metadata()
+                .map_err(|e| StartMicrovmError::Initrd(InitrdError::Metadata(e)))?
+                .len(),
+        );
+        if !crate::arch::riscv64::initrd_fits_above_kernel(guest_memory, initrd_size, kernel_end) {
+            return Err(StartMicrovmError::Initrd(InitrdError::Address));
+        }
+    }
     let initrd = InitrdConfig::from_config(boot_config, guest_memory)?;
 
     if !vm_resources.pci_enabled {

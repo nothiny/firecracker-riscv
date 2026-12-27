@@ -35,7 +35,7 @@ pub use self::serial::{SerialDevice, SerialEventsWrapper, SerialWrapper};
 pub struct EventFdTrigger {
     evt: EventFd,
     #[cfg(target_arch = "riscv64")]
-    irq_pulse: std::sync::Arc<std::sync::OnceLock<(std::os::fd::OwnedFd, u32)>>,
+    irq_pulse: std::sync::Arc<std::sync::OnceLock<crate::arch::riscv64::vm::RiscvIrqLine>>,
 }
 
 impl Trigger for EventFdTrigger {
@@ -43,8 +43,8 @@ impl Trigger for EventFdTrigger {
 
     fn trigger(&self) -> io::Result<()> {
         #[cfg(target_arch = "riscv64")]
-        if let Some((vm_fd, gsi)) = self.irq_pulse.get() {
-            return crate::arch::riscv64::vm::pulse_irq_line(vm_fd, *gsi);
+        if let Some(irq_line) = self.irq_pulse.get() {
+            return irq_line.pulse();
         }
         self.evt.write(1)
     }
@@ -79,10 +79,8 @@ impl EventFdTrigger {
     /// Bind a KVM VM fd and APLIC GSI for direct edge-pulsing on riscv64.
     #[cfg(target_arch = "riscv64")]
     pub fn attach_riscv_irq(&self, vm_fd: &kvm_ioctls::VmFd, gsi: u32) -> io::Result<()> {
-        use std::os::fd::{AsRawFd, BorrowedFd};
-        // SAFETY: `vm_fd` is a valid live KVM VM file descriptor.
-        let cloned = unsafe { BorrowedFd::borrow_raw(vm_fd.as_raw_fd()) }.try_clone_to_owned()?;
-        let _ = self.irq_pulse.set((cloned, gsi));
+        let irq_line = crate::arch::riscv64::vm::RiscvIrqLine::new(vm_fd, gsi)?;
+        let _ = self.irq_pulse.set(irq_line);
         Ok(())
     }
 

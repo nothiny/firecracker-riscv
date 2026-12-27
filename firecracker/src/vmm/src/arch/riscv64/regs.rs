@@ -7,11 +7,11 @@
 use std::mem::offset_of;
 
 use kvm_bindings::{
-    KVM_REG_RISCV, KVM_REG_RISCV_CONFIG, KVM_REG_RISCV_CORE, KVM_REG_RISCV_CSR,
-    KVM_REG_RISCV_FP_D, KVM_REG_RISCV_FP_F, KVM_REG_RISCV_ISA_EXT, KVM_REG_RISCV_SBI_EXT,
-    KVM_REG_RISCV_SBI_STATE, KVM_REG_RISCV_TIMER, KVM_REG_RISCV_TYPE_MASK, KVM_REG_RISCV_VECTOR,
-    KVM_REG_SIZE_MASK, KVM_REG_SIZE_SHIFT, KVM_REG_SIZE_U64, RegList, kvm_riscv_config,
-    kvm_riscv_core, kvm_riscv_timer, user_regs_struct,
+    KVM_REG_RISCV, KVM_REG_RISCV_CONFIG, KVM_REG_RISCV_CORE, KVM_REG_RISCV_CSR, KVM_REG_RISCV_FP_D,
+    KVM_REG_RISCV_FP_F, KVM_REG_RISCV_ISA_EXT, KVM_REG_RISCV_SBI_EXT, KVM_REG_RISCV_SBI_STATE,
+    KVM_REG_RISCV_TIMER, KVM_REG_RISCV_TYPE_MASK, KVM_REG_RISCV_VECTOR, KVM_REG_SIZE_MASK,
+    KVM_REG_SIZE_SHIFT, KVM_REG_SIZE_U64, RegList, kvm_riscv_config, kvm_riscv_core,
+    kvm_riscv_timer, user_regs_struct,
 };
 use kvm_ioctls::VcpuFd;
 use serde::{Deserialize, Serialize};
@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use crate::arch::riscv64::vcpu::VcpuArchError;
 
 const fn reg_size_u64() -> u64 {
-    (KVM_REG_RISCV as u64) | KVM_REG_SIZE_U64
+    KVM_REG_RISCV.cast_unsigned() | KVM_REG_SIZE_U64
 }
 
 /// Returns the byte width encoded in a KVM `ONE_REG` identifier.
@@ -66,6 +66,9 @@ pub const REG_TIMER_FREQ: u64 = timer_reg_id(offset_of!(kvm_riscv_timer, frequen
 pub const REG_TIMER_TIME: u64 = timer_reg_id(offset_of!(kvm_riscv_timer, time));
 pub const REG_TIMER_COMPARE: u64 = timer_reg_id(offset_of!(kvm_riscv_timer, compare));
 pub const REG_TIMER_STATE: u64 = timer_reg_id(offset_of!(kvm_riscv_timer, state));
+
+/// `KVM_RISCV_ISA_EXT_SSTC` single-extension register ID.
+const ISA_EXT_SSTC: u64 = 8;
 
 /// Mapping of `KVM_RISCV_ISA_EXT_*` IDs to Device Tree ISA extension names.
 const ISA_EXT_TABLE: &[(u64, &str)] = &[
@@ -135,17 +138,15 @@ pub fn set_one_reg_u64(vcpu: &VcpuFd, id: u64, val: u64) -> Result<(), VcpuArchE
 
 /// Enumerate all KVM `ONE_REG` register IDs supported by this vCPU.
 pub fn get_reg_list(vcpu: &VcpuFd) -> Result<Vec<u64>, VcpuArchError> {
-    let mut reg_list = RegList::new(0).map_err(|_| {
-        VcpuArchError::GetRegList(kvm_ioctls::Error::new(libc::ENOMEM))
-    })?;
+    let mut reg_list = RegList::new(0)
+        .map_err(|_| VcpuArchError::GetRegList(kvm_ioctls::Error::new(libc::ENOMEM)))?;
 
     match vcpu.get_reg_list(&mut reg_list) {
         Ok(()) => {}
         Err(err) if err.errno() == libc::E2BIG => {
-            let needed = reg_list.as_fam_struct_ref().n as usize;
-            reg_list = RegList::new(needed).map_err(|_| {
-                VcpuArchError::GetRegList(kvm_ioctls::Error::new(libc::ENOMEM))
-            })?;
+            let needed = usize::try_from(reg_list.as_fam_struct_ref().n).map_err(|_| VcpuArchError::GetRegList(kvm_ioctls::Error::new(libc::ENOMEM)))?;
+            reg_list = RegList::new(needed)
+                .map_err(|_| VcpuArchError::GetRegList(kvm_ioctls::Error::new(libc::ENOMEM)))?;
             vcpu.get_reg_list(&mut reg_list)
                 .map_err(VcpuArchError::GetRegList)?;
         }
@@ -191,7 +192,7 @@ pub(super) fn save_snapshot_registers(
 }
 
 fn reg_type(id: u64) -> u32 {
-    (id & u64::from(KVM_REG_RISCV_TYPE_MASK)) as u32
+    u32::try_from(id & u64::from(KVM_REG_RISCV_TYPE_MASK)).expect("masked to u32")
 }
 
 /// Restoration priority key for RISC-V KVM `ONE_REG` registers:
@@ -245,12 +246,16 @@ pub fn restore_registers(vcpu: &VcpuFd, regs: &Riscv64RegisterVec) -> Result<(),
         // `kvm_riscv_vcpu_timer_cancel()`, which returns `-EINVAL` when `t->next_set` is
         // already false (the initial state of every freshly created vCPU). Skip redundant
         // OFF writes if the live state is already OFF.
-        if reg.id == REG_TIMER_STATE
-            && reg.value.len() == 8
-            && u64::from_le_bytes(reg.value.as_slice().try_into().unwrap()) == 0
-        {
-            if let Ok(0) = get_one_reg_u64(vcpu, REG_TIMER_STATE) {
-                continue;
+        if reg.id == REG_TIMER_STATE && reg.value.len() == 8 {
+            let state_val = u64::from_le_bytes(reg.value.as_slice().try_into().unwrap());
+            if state_val == 0 {
+                if let Ok(0) = get_one_reg_u64(vcpu, REG_TIMER_STATE) {
+                    continue;
+                }
+            } else if get_one_reg_u64(vcpu, isa_ext_single_reg_id(ISA_EXT_SSTC)).unwrap_or(0) == 0 {
+                crate::logger::warn!(
+                    "Restoring active RISC-V KVM timer on a host without Sstc;                      Linux 6.12 vcpu_timer.c may fire the host hrtimer prematurely"
+                );
             }
         }
         match vcpu.set_one_reg(reg.id, &reg.value) {
@@ -304,16 +309,25 @@ pub fn restore_timer_counters(
     Ok(())
 }
 
+fn satp_mode_to_mmu_type(satp_mode: Option<u64>) -> &'static str {
+    match satp_mode {
+        Some(8) => "riscv,sv39",
+        Some(9) => "riscv,sv48",
+        Some(10) => "riscv,sv57",
+        other => {
+            crate::logger::warn!(
+                "Unknown or unavailable RISC-V satp_mode {:?}, falling back conservatively to riscv,sv39",
+                other
+            );
+            "riscv,sv39"
+        }
+    }
+}
+
 /// Probe ISA string, extensions, MMU type, timer frequency, and cache block sizes from KVM.
 pub fn probe_cpu_info(vcpu: &VcpuFd) -> Result<Riscv64CpuInfo, VcpuArchError> {
-    let timer_freq = get_one_reg_u64(vcpu, REG_TIMER_FREQ)? as u32;
-    let satp_mode = get_one_reg_u64(vcpu, REG_CONFIG_SATP_MODE).unwrap_or(9);
-    let mmu_type = match satp_mode {
-        8 => "riscv,sv39",
-        9 => "riscv,sv48",
-        10 => "riscv,sv57",
-        _ => "riscv,sv48",
-    };
+    let timer_freq = u32::try_from(get_one_reg_u64(vcpu, REG_TIMER_FREQ)?).unwrap_or(u32::MAX);
+    let mmu_type = satp_mode_to_mmu_type(get_one_reg_u64(vcpu, REG_CONFIG_SATP_MODE).ok());
 
     let base_isa = get_one_reg_u64(vcpu, REG_CONFIG_ISA)?;
     let mut isa_string = String::from("rv64");
@@ -339,11 +353,11 @@ pub fn probe_cpu_info(vcpu: &VcpuFd) -> Result<Riscv64CpuInfo, VcpuArchError> {
     let cbom_block_size = get_one_reg_u64(vcpu, REG_CONFIG_ZICBOM_BLOCK_SIZE)
         .ok()
         .filter(|&v| v > 0)
-        .map(|v| v as u32);
+        .and_then(|v| u32::try_from(v).ok());
     let cboz_block_size = get_one_reg_u64(vcpu, REG_CONFIG_ZICBOZ_BLOCK_SIZE)
         .ok()
         .filter(|&v| v > 0)
-        .map(|v| v as u32);
+        .and_then(|v| u32::try_from(v).ok());
 
     Ok(Riscv64CpuInfo {
         timer_freq,
@@ -378,5 +392,14 @@ mod tests {
                 REG_TIMER_COMPARE,
             ]
         );
+    }
+
+    #[test]
+    fn test_satp_mode_to_mmu_type() {
+        assert_eq!(satp_mode_to_mmu_type(Some(8)), "riscv,sv39");
+        assert_eq!(satp_mode_to_mmu_type(Some(9)), "riscv,sv48");
+        assert_eq!(satp_mode_to_mmu_type(Some(10)), "riscv,sv57");
+        assert_eq!(satp_mode_to_mmu_type(None), "riscv,sv39");
+        assert_eq!(satp_mode_to_mmu_type(Some(99)), "riscv,sv39");
     }
 }

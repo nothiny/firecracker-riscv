@@ -276,6 +276,12 @@ impl DeviceManager {
         pcie_hotplug_ports: u8,
     ) -> Result<VirtioDevices, PciManagerError> {
         if pci_enabled {
+            #[cfg(target_arch = "riscv64")]
+            {
+                let _ = (vm, pcie_hotplug_ports);
+                Err(PciManagerError::UnsupportedArch)
+            }
+            #[cfg(not(target_arch = "riscv64"))]
             Ok(VirtioDevices::Pci(PciDevices::new(vm, pcie_hotplug_ports)?))
         } else {
             Ok(VirtioDevices::Mmio(MMIOVirtioDevices::new()))

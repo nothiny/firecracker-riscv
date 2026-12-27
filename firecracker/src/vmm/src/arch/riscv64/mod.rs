@@ -51,6 +51,12 @@ pub enum ConfigurationError {
     VcpuConfig(#[from] CpuConfigurationError),
     /// Error configuring the vcpu: {0}
     VcpuConfigure(#[from] KvmVcpuError),
+    /// FDT blob size ({0} bytes) exceeds FDT_MAX_SIZE ({1} bytes)
+    FdtTooLarge(usize, usize),
+    /// Guest DRAM ({0} bytes) is too small to hold the kernel and FDT (need at least {1} bytes)
+    MemoryTooSmall(u64, u64),
+    /// Initrd region at {0:#x} overlaps loaded kernel starting at {1:#x}
+    InitrdOverlapsKernel(u64, u64),
 }
 
 /// Largest guest memory size the fixed DRAM window can hold.
@@ -139,7 +145,36 @@ pub fn configure_system_for_boot(
         initrd,
     )?;
 
+    if fdt_bytes.len() > layout::FDT_MAX_SIZE {
+        return Err(ConfigurationError::FdtTooLarge(
+            fdt_bytes.len(),
+            layout::FDT_MAX_SIZE,
+        ));
+    }
+
+    let first_dram_len = vm
+        .guest_memory()
+        .iter()
+        .find(|region| region.region_type == GuestRegionType::Dram)
+        .map(|region| region.len())
+        .unwrap_or(0);
+    let min_dram_len = layout::SYSTEM_MEM_SIZE + layout::FDT_MAX_SIZE as u64;
+    if first_dram_len < min_dram_len {
+        return Err(ConfigurationError::MemoryTooSmall(
+            first_dram_len,
+            min_dram_len,
+        ));
+    }
+
     let fdt_address = GuestAddress(get_fdt_addr(vm.guest_memory()));
+    if let Some(initrd_cfg) = initrd
+        && initrd_cfg.address.raw_value() < entry_point.entry_addr.raw_value()
+    {
+        return Err(ConfigurationError::InitrdOverlapsKernel(
+            initrd_cfg.address.raw_value(),
+            entry_point.entry_addr.raw_value(),
+        ));
+    }
     vm.guest_memory()
         .write_slice(fdt_bytes.as_slice(), fdt_address)?;
 
@@ -200,6 +235,15 @@ pub fn load_kernel(
     })
 }
 
+/// Checks that an initrd of `initrd_size` bytes placed below FDT does not overlap `[0, kernel_end)`.
+pub fn initrd_fits_above_kernel(
+    guest_mem: &GuestMemoryMmap,
+    initrd_size: usize,
+    kernel_end: u64,
+) -> bool {
+    initrd_load_addr(guest_mem, initrd_size).is_some_and(|addr| addr >= kernel_end)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -225,4 +269,52 @@ mod tests {
         assert_eq!(fdt - initrd, 2 * GUEST_PAGE_SIZE as u64);
         assert_eq!(initrd_load_addr(&mem, ram_size), None);
     }
+
+    #[test]
+    fn test_pci_rejected_on_riscv64() {
+        use std::sync::Arc;
+
+        use event_manager::EventManager;
+
+        use crate::device_manager::pci_mngr::PciManagerError;
+        use crate::device_manager::{DeviceManager, DeviceManagerCreateError};
+        use crate::vstate::vcpu::tests::setup_vcpu;
+
+        let (vm, _vcpu) = setup_vcpu(0x4000);
+        let vm = Arc::new(vm);
+        let mut event_manager = EventManager::new().unwrap();
+        let err = DeviceManager::new(
+            &mut event_manager,
+            vm.vcpus_exit_evt(),
+            &vm,
+            None,
+            None,
+            true,
+            0,
+            None,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            DeviceManagerCreateError::PciDeviceManager(PciManagerError::UnsupportedArch)
+        ));
+    }
+
+    #[test]
+    fn test_initrd_kernel_overlap_guard() {
+        let ram_size = 8 << 20;
+        let mem = arch_mem(ram_size);
+        let kernel_entry = get_kernel_start() + 0x20_0000; // 0x8040_0000
+        let kernel_end = kernel_entry + (4 << 20); // 0x8080_0000 (hits FDT/initrd zone)
+        // Only 2 MiB between kernel_end (8 MiB offset? actually 4+4=8 MiB, top=8 MiB, FDT at 6 MiB)
+        let initrd_addr = initrd_load_addr(&mem, 1 << 20).unwrap();
+        assert!(initrd_addr < kernel_end);
+        assert!(!initrd_fits_above_kernel(&mem, 1 << 20, kernel_end));
+        assert!(initrd_fits_above_kernel(
+            &mem,
+            1 << 20,
+            kernel_entry + (1 << 20)
+        ));
+    }
 }
+

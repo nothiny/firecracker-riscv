@@ -399,7 +399,7 @@ pub struct IrqTrigger {
     pub(crate) irq_status: Arc<AtomicU32>,
     pub(crate) irq_evt: EventFd,
     #[cfg(target_arch = "riscv64")]
-    pub(crate) irq_pulse: std::sync::OnceLock<(std::os::fd::OwnedFd, u32)>,
+    pub(crate) irq_pulse: std::sync::OnceLock<crate::arch::riscv64::vm::RiscvIrqLine>,
 }
 
 impl Default for IrqTrigger {
@@ -473,10 +473,8 @@ impl IrqTrigger {
 
     #[cfg(target_arch = "riscv64")]
     pub fn attach_riscv_irq(&self, vm_fd: &kvm_ioctls::VmFd, gsi: u32) -> std::io::Result<()> {
-        use std::os::fd::{AsRawFd, BorrowedFd};
-        // SAFETY: `vm_fd` is a valid live KVM VM file descriptor.
-        let cloned = unsafe { BorrowedFd::borrow_raw(vm_fd.as_raw_fd()) }.try_clone_to_owned()?;
-        let _ = self.irq_pulse.set((cloned, gsi));
+        let irq_line = crate::arch::riscv64::vm::RiscvIrqLine::new(vm_fd, gsi)?;
+        let _ = self.irq_pulse.set(irq_line);
         Ok(())
     }
 
@@ -488,9 +486,13 @@ impl IrqTrigger {
         self.irq_status.fetch_or(irq, Ordering::SeqCst);
 
         #[cfg(target_arch = "riscv64")]
-        if let Some((vm_fd, gsi)) = self.irq_pulse.get() {
-            crate::arch::riscv64::vm::pulse_irq_line(vm_fd, *gsi).map_err(|err| {
-                error!("Failed to pulse riscv64 irq line {gsi}: {:?}", err);
+        if let Some(irq_line) = self.irq_pulse.get() {
+            irq_line.pulse().map_err(|err| {
+                error!(
+                    "Failed to pulse riscv64 irq line {}: {:?}",
+                    irq_line.gsi(),
+                    err
+                );
                 err
             })?;
             return Ok(());
